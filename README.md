@@ -39,6 +39,7 @@ Dieses Repository enthält das Rust-Backend in [`backend/`](backend/).
 | `ai-guardian` | Deterministische Plausibilitätsregeln (kein ML-Modell) |
 | `node-p2p` | State-Management und Demo-Daten (noch **kein** P2P-Netzwerk) |
 | `api-gateway` | REST-API |
+| `openledger-cli` | Edge-Signer: Schlüssel erzeugen, Events signieren und einreichen |
 
 ## Start
 
@@ -61,6 +62,31 @@ Die Daten liegen in einer SQLite-Datei (`openledger.db`, änderbar über
 `INSERT` ab. `reset` löscht nichts, sondern beginnt eine neue Epoche. Beim Start
 wird die aktuelle Epoche erneut vollständig verifiziert.
 
+## Events einreichen (Edge-Signer)
+
+Alle Befehle in `backend/`. Der private Schlüssel bleibt auf dem Gerät.
+
+```bash
+cargo run -q -p openledger-cli -- keygen --out edge.key
+```
+
+Den ausgegebenen öffentlichen Schlüssel beim Serverstart zulassen:
+
+```bash
+TRUSTED_ISSUERS=<pubkey> cargo run -p api-gateway
+```
+
+`step-index` ist die Anzahl der Events der Charge, `previous-hash` der
+`event_hash` des letzten:
+
+```bash
+cargo run -q -p openledger-cli -- sign-event --key edge.key --batch AT-TIMBER-2026-01 --step-index 4 --step-name Montage --location Graz --previous-hash <hash> --co2-kg 20 --true-cost-cents 900 --sensor IOT:GRZ-1 > event.json
+```
+
+```bash
+cargo run -q -p openledger-cli -- submit --event event.json
+```
+
 ## Tests und Lints
 
 ```bash
@@ -82,6 +108,7 @@ Kani-Beweise für die Kernregeln: [FORMAL_VERIFICATION.md](backend/specs/FORMAL_
 | GET | `/api/v1/batches/{id}` | Ein Batch; `404` falls unbekannt |
 | GET | `/api/v1/guardian/logs` | Log-Einträge, neueste zuerst |
 | POST | `/api/v1/batches/{id}/simulate-anomaly` | `{ rejected_event, batch }`; `404` unbekannt, `409` bereits angehalten |
+| POST | `/api/v1/events` | Signiertes Event einreichen: `201` Batch; `403` nicht autorisiert, `404` Batch unbekannt, `409` angehalten oder nicht am Kettenende, `422` Regelverstoss (Batch wird angehalten) |
 | POST | `/api/v1/reset` | `204`, neue Epoche mit signiertem Ausgangszustand |
 
 Demo-Batches: `AT-TIMBER-2026-01`, `AT-STEEL-2026-02`.
@@ -143,9 +170,11 @@ gesetzt. Er nimmt danach keine Events mehr an.
 
 Vor einem produktiven Einsatz zu schliessen:
 
-- **Register nur im Code.** Zugelassen ist allein der Demo-Schlüssel. Es gibt
-  keine Verwaltung, keinen Widerruf und keine Bindung an Charge oder Schritt.
-- **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode.
+- **Register nur im Code.** Neben dem Demo-Schlüssel gelten die Schlüssel aus
+  `TRUSTED_ISSUERS`. Widerruf heisst Entfernen und Neustart; es gibt keine
+  Bindung an Charge oder Schritt.
+- **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode und ist immer zugelassen.
+  Wer den Server erreicht, kann damit Events anhängen oder Chargen anhalten.
 - **Statisches `/health`.** Die Werte bleiben auch bei angehaltenem Batch gleich.
 - **Keine Authentifizierung.** Jeder mit Zugriff kann `reset` aufrufen; durch CORS
   `permissive` auch jede im lokalen Browser geöffnete Webseite.

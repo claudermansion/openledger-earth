@@ -15,7 +15,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| DEFAULT_ADDR.to_owned());
     let database = std::env::var("DATABASE_PATH").unwrap_or_else(|_| DEFAULT_DATABASE.to_owned());
-    let ledger = LedgerState::open(&database)?.into_shared();
+    let mut ledger = LedgerState::open(&database)?;
+    // Comma separated hex public keys of issuers besides the demo key.
+    let trusted = std::env::var("TRUSTED_ISSUERS").unwrap_or_default();
+    for pubkey in trusted
+        .split(',')
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+    {
+        ledger.admit_issuer(pubkey)?;
+    }
+    let ledger = ledger.into_shared();
     let listener = TcpListener::bind(&addr).await?;
     tracing::info!("OpenLedger Earth API auf http://{}", listener.local_addr()?);
 

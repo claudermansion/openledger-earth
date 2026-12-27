@@ -15,6 +15,7 @@ use crate::StateError;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS ledger_epochs (epoch INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS admitted_issuers (pubkey TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS supply_chain_events (
     epoch INTEGER NOT NULL REFERENCES ledger_epochs,
     batch_id TEXT NOT NULL,
@@ -32,8 +33,9 @@ CREATE TABLE IF NOT EXISTS guardian_log (
 ";
 
 /// Table name and the condition under which an insert would replace a row.
-const APPEND_ONLY: [(&str, &str); 3] = [
+const APPEND_ONLY: [(&str, &str); 4] = [
     ("ledger_epochs", "epoch = NEW.epoch"),
+    ("admitted_issuers", "pubkey = NEW.pubkey"),
     (
         "supply_chain_events",
         "epoch = NEW.epoch AND batch_id = NEW.batch_id AND step_index = NEW.step_index",
@@ -85,6 +87,24 @@ impl Store {
         self.connection
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Records that `pubkey` was admitted at some point.
+    pub(crate) fn record_issuer(&self, pubkey: &str) -> Result<(), StateError> {
+        self.lock().execute(
+            "INSERT INTO admitted_issuers SELECT ?1
+             WHERE NOT EXISTS (SELECT 1 FROM admitted_issuers WHERE pubkey = ?1)",
+            [pubkey],
+        )?;
+        Ok(())
+    }
+
+    /// Every key that was ever admitted.
+    pub(crate) fn recorded_issuers(&self) -> Result<Vec<String>, StateError> {
+        let connection = self.lock();
+        let mut statement = connection.prepare("SELECT pubkey FROM admitted_issuers")?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The newest epoch, or `None` for a fresh database.

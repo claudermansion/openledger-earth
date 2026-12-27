@@ -24,6 +24,7 @@ pub fn router(ledger: SharedLedger) -> Router {
             "/api/v1/batches/{id}/simulate-anomaly",
             post(simulate_anomaly),
         )
+        .route("/api/v1/events", post(submit_event))
         .route("/api/v1/guardian/logs", get(guardian_logs))
         .route("/api/v1/reset", post(reset))
         .layer(CorsLayer::permissive())
@@ -95,6 +96,18 @@ async fn simulate_anomaly(
     }))
 }
 
+async fn submit_event(
+    State(ledger): State<SharedLedger>,
+    Json(event): Json<SupplyChainEvent>,
+) -> Result<(StatusCode, Json<SupplyChainBatch>), ApiError> {
+    let batch = ledger
+        .write()
+        .await
+        .submit_event(event)
+        .inspect_err(|error| tracing::warn!(%error, "event refused"))?;
+    Ok((StatusCode::CREATED, Json(batch)))
+}
+
 async fn reset(State(ledger): State<SharedLedger>) -> Result<StatusCode, ApiError> {
     ledger.write().await.reset()?;
     tracing::info!("ledger reset to signed initial state");
@@ -114,8 +127,10 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = match self.0 {
             StateError::BatchNotFound(_) => StatusCode::NOT_FOUND,
-            StateError::BatchAlreadyHalted(_) => StatusCode::CONFLICT,
-            StateError::Storage(_) | StateError::Corrupted(_) => {
+            StateError::BatchAlreadyHalted(_) | StateError::Stale(_) => StatusCode::CONFLICT,
+            StateError::Unauthorized(_) => StatusCode::FORBIDDEN,
+            StateError::Rejected(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            StateError::Storage(_) | StateError::Corrupted(_) | StateError::InvalidIssuerKey => {
                 // Details stay in the server log, not in the response.
                 tracing::error!(error = %self.0, "ledger storage failed");
                 let body = serde_json::json!({ "error": "interner Speicherfehler" });

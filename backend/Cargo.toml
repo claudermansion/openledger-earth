@@ -5,6 +5,7 @@ members = [
     "crates/ai-guardian",
     "crates/node-p2p",
     "crates/api-gateway",
+    "crates/openledger-cli",
 ]
 
 [workspace.package]
@@ -21,6 +22,7 @@ node-p2p = { path = "crates/node-p2p" }
 
 axum = "0.8"
 ed25519-dalek = { version = "3", features = ["rand_core"] }
+getrandom = "0.4"
 hex = "0.4"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -32,6 +34,7 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["cors"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
+ureq = "3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

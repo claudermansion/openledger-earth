@@ -2,8 +2,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ai_guardian::{CheckType, GuardianLogEntry, GuardianVerifier, LogStatus};
-use ed25519_dalek::SigningKey;
-use ledger_kernel::{BatchStatus, EventDraft, IssuerRegistry, SupplyChainBatch, SupplyChainEvent};
+use ed25519_dalek::{SigningKey, VerifyingKey};
+use ledger_kernel::{
+    BatchStatus, EventDraft, IssuerRegistry, SupplyChainBatch, SupplyChainEvent, VerificationError,
+};
 use thiserror::Error;
 use tokio::sync::RwLock;
 
@@ -21,6 +23,14 @@ pub enum StateError {
     BatchNotFound(String),
     #[error("Charge {0} ist bereits angehalten")]
     BatchAlreadyHalted(String),
+    #[error("Event nicht autorisiert: {0}")]
+    Unauthorized(VerificationError),
+    #[error("Event passt nicht an das Ende der Kette: {0}")]
+    Stale(VerificationError),
+    #[error("Event abgelehnt, Charge angehalten: {0}")]
+    Rejected(String),
+    #[error("Ungültiger Aussteller-Schlüssel")]
+    InvalidIssuerKey,
     #[error("Speicherfehler: {0}")]
     Storage(String),
     #[error("Gespeicherte Daten sind ungültig: {0}")]
@@ -37,6 +47,12 @@ impl From<serde_json::Error> for StateError {
     fn from(error: serde_json::Error) -> Self {
         Self::Corrupted(error.to_string())
     }
+}
+
+fn parse_issuer(pubkey_hex: &str) -> Result<VerifyingKey, StateError> {
+    let mut bytes = [0_u8; 32];
+    hex::decode_to_slice(pubkey_hex, &mut bytes).map_err(|_| StateError::InvalidIssuerKey)?;
+    VerifyingKey::from_bytes(&bytes).map_err(|_| StateError::InvalidIssuerKey)
 }
 
 /// What a submission changes. Computed first, persisted, then applied.
@@ -69,6 +85,52 @@ impl LedgerState {
         Self::load(Store::in_memory()?)
     }
 
+    /// Accepts new events signed by this hex encoded Ed25519 public key, until
+    /// the state is dropped.
+    pub fn admit_issuer(&mut self, pubkey_hex: &str) -> Result<(), StateError> {
+        let key = parse_issuer(pubkey_hex)?;
+        self.store.record_issuer(&hex::encode(key.to_bytes()))?;
+        self.issuers.trust(&key);
+        Ok(())
+    }
+
+    /// Takes an event from outside and returns the updated batch.
+    ///
+    /// Events that are unauthenticated or do not link to the chain head are
+    /// refused without any effect, so that neither strangers nor replayed
+    /// events can halt a batch. An authentic event that breaks a rule halts it.
+    pub fn submit_event(
+        &mut self,
+        event: SupplyChainEvent,
+    ) -> Result<SupplyChainBatch, StateError> {
+        let index = self.index_of(&event.batch_id)?;
+        let batch = &self.batches[index];
+        if batch.status != BatchStatus::Verified {
+            return Err(StateError::BatchAlreadyHalted(batch.id.clone()));
+        }
+        event.verify_signature().map_err(StateError::Unauthorized)?;
+        if !self.issuers.is_trusted(&event.issuer_pubkey) {
+            return Err(StateError::Unauthorized(VerificationError::UntrustedIssuer));
+        }
+        let expected = u32::try_from(batch.events.len()).unwrap_or(u32::MAX);
+        if event.step_index != expected {
+            return Err(StateError::Stale(VerificationError::StepIndexMismatch {
+                expected,
+                found: event.step_index,
+            }));
+        }
+        if event.previous_hash != batch.head_hash() {
+            return Err(StateError::Stale(VerificationError::BrokenChainHash));
+        }
+
+        self.submit(index, event)?;
+        let batch = &self.batches[index];
+        match &batch.status {
+            BatchStatus::Verified => Ok(batch.clone()),
+            BatchStatus::Halted { reason } => Err(StateError::Rejected(reason.clone())),
+        }
+    }
+
     #[must_use]
     pub fn into_shared(self) -> SharedLedger {
         Arc::new(RwLock::new(self))
@@ -98,13 +160,18 @@ impl LedgerState {
     /// Rebuilds an epoch, re-verifying every stored event.
     fn replay(&mut self, epoch: i64) -> Result<(), StateError> {
         let mut batches = demo::batches();
+        // Events accepted earlier stay valid after their issuer was removed.
+        let mut issuers = self.issuers.clone();
+        for pubkey in self.store.recorded_issuers()? {
+            issuers.trust(&parse_issuer(&pubkey)?);
+        }
         for event in self.store.events(epoch)? {
             let batch = batches
                 .iter_mut()
                 .find(|batch| batch.id == event.batch_id)
                 .ok_or_else(|| StateError::Corrupted(format!("Charge {}", event.batch_id)))?;
             batch
-                .append_event(event, MIN_COST_PER_KG_CENTS, &self.issuers)
+                .append_event(event, MIN_COST_PER_KG_CENTS, &issuers)
                 .map_err(|error| StateError::Corrupted(error.to_string()))?;
         }
         let logs = self.store.logs(epoch)?;
@@ -431,9 +498,19 @@ mod tests {
     #[test]
     fn update_delete_and_replace_are_aborted() {
         let state = state();
-        for table in ["ledger_epochs", "supply_chain_events", "guardian_log"] {
+        let mut state = state;
+        let stranger = SigningKey::from_bytes(&[9; 32]).verifying_key();
+        state
+            .admit_issuer(&hex::encode(stranger.to_bytes()))
+            .unwrap();
+        for table in [
+            "ledger_epochs",
+            "admitted_issuers",
+            "supply_chain_events",
+            "guardian_log",
+        ] {
             for sql in [
-                format!("UPDATE {table} SET epoch = 9"),
+                format!("UPDATE {table} SET rowid = 99"),
                 format!("DELETE FROM {table}"),
                 format!("INSERT OR REPLACE INTO {table} SELECT * FROM {table}"),
             ] {
@@ -487,5 +564,91 @@ mod tests {
             LedgerState::open(&db.0),
             Err(StateError::Corrupted(_))
         ));
+    }
+
+    fn next_event(state: &LedgerState, seed: u8, cost: u64) -> SupplyChainEvent {
+        let batch = state.batch(TIMBER).unwrap();
+        EventDraft {
+            batch_id: batch.id.clone(),
+            step_index: u32::try_from(batch.events.len()).unwrap(),
+            step_name: "Montage".into(),
+            location: "Graz".into(),
+            previous_hash: batch.head_hash().to_owned(),
+            timestamp_utc: 1_800_000_000,
+            co2_emissions_kg: 10,
+            true_cost_cents: cost,
+            sensor_source: "IOT:X-1".into(),
+        }
+        .sign(&SigningKey::from_bytes(&[seed; 32]))
+    }
+
+    fn pubkey(seed: u8) -> String {
+        hex::encode(
+            SigningKey::from_bytes(&[seed; 32])
+                .verifying_key()
+                .to_bytes(),
+        )
+    }
+
+    #[test]
+    fn strangers_and_replays_cannot_halt_a_batch() {
+        let mut state = state();
+        let replayed = state.batch(TIMBER).unwrap().events[0].clone();
+        let stranger = next_event(&state, 9, 1_000);
+        let mut forged = stranger.clone();
+        forged.co2_emissions_kg = 9_999;
+        assert!(matches!(
+            state.submit_event(replayed),
+            Err(StateError::Stale(_))
+        ));
+        for event in [stranger, forged] {
+            assert!(matches!(
+                state.submit_event(event),
+                Err(StateError::Unauthorized(_))
+            ));
+        }
+        assert_eq!(state.batches(), self::state().batches());
+        assert_eq!(state.logs_newest_first().len(), 8);
+    }
+
+    #[test]
+    fn admitted_issuer_can_append_and_rule_violations_halt() {
+        let mut state = state();
+        state.admit_issuer(&pubkey(9)).unwrap();
+        let event = next_event(&state, 9, 1_000);
+        assert_eq!(state.submit_event(event).unwrap().events.len(), 5);
+
+        let underpriced = next_event(&state, 9, 1);
+        assert!(matches!(
+            state.submit_event(underpriced),
+            Err(StateError::Rejected(_))
+        ));
+        assert_eq!(state.logs_newest_first()[0].status, LogStatus::Alert);
+        assert!(matches!(
+            state.batch(TIMBER).unwrap().status,
+            BatchStatus::Halted { .. }
+        ));
+    }
+
+    #[test]
+    fn removed_issuer_keeps_history_but_cannot_append() {
+        let db = TempDb::new("issuer");
+        {
+            let mut state = LedgerState::open(&db.0).unwrap();
+            state.admit_issuer(&pubkey(9)).unwrap();
+            let event = next_event(&state, 9, 1_000);
+            state.submit_event(event).unwrap();
+        }
+        let mut reopened = LedgerState::open(&db.0).unwrap();
+        assert_eq!(reopened.batch(TIMBER).unwrap().events.len(), 5);
+        let event = next_event(&reopened, 9, 1_000);
+        assert!(matches!(
+            reopened.submit_event(event),
+            Err(StateError::Unauthorized(_))
+        ));
+        assert_eq!(
+            reopened.admit_issuer("zz"),
+            Err(StateError::InvalidIssuerKey)
+        );
     }
 }

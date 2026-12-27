@@ -95,3 +95,33 @@ async fn cors_is_open_for_local_frontends() {
     let response = app().oneshot(request).await.unwrap();
     assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
 }
+
+async fn post_event(app: &Router, event: &Value) -> StatusCode {
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/events")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(event.to_string()))
+        .unwrap();
+    app.clone().oneshot(request).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn submitting_events_maps_refusals_to_status_codes() {
+    let app = app();
+    let uri = "/api/v1/batches/AT-TIMBER-2026-01";
+    let (_, batch) = call(&app, Method::GET, uri).await;
+    let replayed = batch["events"][0].clone();
+    assert_eq!(post_event(&app, &replayed).await, StatusCode::CONFLICT);
+
+    let mut forged = replayed.clone();
+    forged["co2_emissions_kg"] = json!(1);
+    assert_eq!(post_event(&app, &forged).await, StatusCode::FORBIDDEN);
+
+    let mut unknown = replayed;
+    unknown["batch_id"] = json!("NOPE");
+    assert_eq!(post_event(&app, &unknown).await, StatusCode::NOT_FOUND);
+
+    let (_, after) = call(&app, Method::GET, uri).await;
+    assert_eq!(after, batch);
+}
