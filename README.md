@@ -1,0 +1,145 @@
+# OpenLedger Earth
+
+Verifizierbare Lieferketten- und Klimadaten mit True-Cost-Governance.
+Dieses Repository enthält das Rust-Backend in [`backend/`](backend/).
+
+## Architektur
+
+```text
+                 Frontend (lokale Entwicklung)
+                              |
+                              |  HTTP / JSON  (CORS permissiv)
+                              v
+   +------------------------------------------------------+
+   | api-gateway          Axum, 127.0.0.1:8080            |
+   +--------------------------+---------------------------+
+                              |
+                              v
+   +------------------------------------------------------+
+   | node-p2p             Arc<RwLock<LedgerState>>        |
+   |                      signierte Demo-Daten, Log       |
+   +------------+----------------------------+------------+
+                |                            |
+                v                            |
+   +---------------------------+             |
+   | ai-guardian               |             |
+   | CO2-Limit, Zeit, Sensor   |             |
+   +------------+--------------+             |
+                |                            |
+                v                            v
+   +------------------------------------------------------+
+   | ledger-kernel        SHA-256, Ed25519, True Cost     |
+   |                      reine Domänenlogik, kein I/O    |
+   +------------------------------------------------------+
+```
+
+| Crate | Aufgabe |
+|---|---|
+| `ledger-kernel` | Events, Batches, Hash-Kette, Signaturen, Schlüsselregister, True-Cost-Regel |
+| `ai-guardian` | Deterministische Plausibilitätsregeln (kein ML-Modell) |
+| `node-p2p` | State-Management und Demo-Daten (noch **kein** P2P-Netzwerk) |
+| `api-gateway` | REST-API |
+
+## Start
+
+Voraussetzung: Rust 1.88 oder neuer.
+
+```bash
+cd backend
+```
+
+```bash
+cargo run -p api-gateway
+```
+
+Die API läuft auf `http://127.0.0.1:8080`. Eine andere Adresse setzt `BIND_ADDR`.
+
+## Tests und Lints
+
+```bash
+cargo test --workspace
+```
+
+```bash
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+Kani-Beweise für die Kernregeln: [FORMAL_VERIFICATION.md](backend/specs/FORMAL_VERIFICATION.md).
+
+## API-Referenz
+
+| Methode | Pfad | Antwort |
+|---|---|---|
+| GET | `/health` | Statuswerte (statisch) |
+| GET | `/api/v1/batches` | Liste aller Batches inkl. Events |
+| GET | `/api/v1/batches/{id}` | Ein Batch; `404` falls unbekannt |
+| GET | `/api/v1/guardian/logs` | Log-Einträge, neueste zuerst |
+| POST | `/api/v1/batches/{id}/simulate-anomaly` | `{ rejected_event, batch }`; `404` unbekannt, `409` bereits angehalten |
+| POST | `/api/v1/reset` | `204`, signierter Ausgangszustand |
+
+Demo-Batches: `AT-TIMBER-2026-01`, `AT-STEEL-2026-02`.
+Fehler haben die Form `{ "error": "..." }`.
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/v1/batches/AT-STEEL-2026-02/simulate-anomaly
+```
+
+### `GET /health`
+
+```json
+{ "status": "100% Verifiziert", "active_nodes": 142, "region": "AT / EU", "verifiability_score": 99.8 }
+```
+
+### Batch
+
+```json
+{
+  "id": "AT-TIMBER-2026-01",
+  "product_name": "Brettschichtholz-Träger",
+  "industry": "Holzbau",
+  "market_price_cents": 245000,
+  "status": { "state": "Verified" },
+  "events": [ "SupplyChainEvent, ..." ],
+  "total_co2_kg": 695,
+  "total_true_cost_cents": 34300
+}
+```
+
+Ein angehaltener Batch hat `"status": { "state": "Halted", "reason": "..." }`.
+
+### Guardian-Log-Eintrag
+
+`id`, `timestamp_utc`, `batch_id`, `check_type`, `message`, `confidence_percent`,
+`status` (`VERIFIED` | `ALERT`).
+`check_type`: `CO2_LIMIT`, `TIMESTAMP_MONOTONICITY`, `SENSOR_SOURCE`,
+`LEDGER_INTEGRITY`, `STEP_VERIFICATION`.
+
+## Verifikationsregeln
+
+Ein Event wird nur gespeichert, wenn alle Prüfungen bestehen:
+
+1. `batch_id` und fortlaufender `step_index` (ab 0)
+2. `previous_hash` = `event_hash` des Vorgängers (Schritt 0: 64 Nullen)
+3. `event_hash` = SHA-256 über alle Felder ausser `event_hash` und `signature`
+   (längenpräfigiert, mit Domain-Tag `openledger-earth/event/v1`)
+4. Ed25519-Signatur über diesen Hash, geprüft gegen `issuer_pubkey`
+5. `issuer_pubkey` steht im Schlüsselregister (`IssuerRegistry`); ein leeres
+   Register lässt niemanden zu
+6. `true_cost_cents >= co2_emissions_kg * 20` (passt das Produkt nicht in `u64`, wird abgelehnt)
+7. Guardian: höchstens 2000 kg CO2 pro Schritt, Zeitstempel nicht rückläufig,
+   Sensor-Quelle im Format `TYP:ID` (`IOT`, `SCALE`, `GPS`, `TELEMATICS`, `METER`)
+
+Schlägt eine Prüfung fehl, wird das Event verworfen und der Batch auf `Halted`
+gesetzt. Er nimmt danach keine Events mehr an.
+
+## Grenzen des aktuellen Stands
+
+Vor einem produktiven Einsatz zu schliessen:
+
+- **Register nur im Code.** Zugelassen ist allein der Demo-Schlüssel. Es gibt
+  keine Verwaltung, keinen Widerruf und keine Bindung an Charge oder Schritt.
+- **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode.
+- **Statisches `/health`.** Die Werte bleiben auch bei angehaltenem Batch gleich.
+- **Keine Authentifizierung.** Jeder mit Zugriff kann `reset` aufrufen; durch CORS
+  `permissive` auch jede im lokalen Browser geöffnete Webseite.
+- **Nur im Speicher.** Ein Neustart setzt alles zurück.
