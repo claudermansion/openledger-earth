@@ -30,6 +30,8 @@ version = "0.1.0"
 dependencies = [
  "ai-guardian",
  "axum",
+ "ed25519-dalek",
+ "hex",
  "ledger-kernel",
  "node-p2p",
  "serde",
@@ -39,6 +41,7 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "ureq",
 ]
 
 [[package]]

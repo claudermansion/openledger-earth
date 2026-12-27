@@ -1,3 +1,5 @@
+mod sync;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -13,6 +15,7 @@ use tokio::sync::RwLock;
 
 use crate::demo;
 use crate::store::{Store, StoredLog};
+pub use sync::{BatchSnapshot, Snapshot, SyncReport};
 
 /// Every kilogram of CO2 has to be covered by at least this much True Cost.
 pub const MIN_COST_PER_KG_CENTS: u64 = 20;
@@ -35,6 +38,8 @@ pub enum StateError {
     InvalidIssuerKey,
     #[error("Ungültige Guardian-Regeln: {0}")]
     InvalidRules(String),
+    #[error("Snapshot abgelehnt: {0}")]
+    InvalidSnapshot(String),
     #[error("Speicherfehler: {0}")]
     Storage(String),
     #[error("Gespeicherte Daten sind ungültig: {0}")]
@@ -383,13 +388,13 @@ impl LedgerState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    const TIMBER: &str = "AT-TIMBER-2026-01";
+    pub(super) const TIMBER: &str = "AT-TIMBER-2026-01";
     const STEEL: &str = "AT-STEEL-2026-02";
 
-    fn state() -> LedgerState {
+    pub(super) fn state() -> LedgerState {
         LedgerState::in_memory().unwrap()
     }
 
@@ -592,7 +597,7 @@ mod tests {
         ));
     }
 
-    fn next_event(state: &LedgerState, seed: u8, cost: u64) -> SupplyChainEvent {
+    pub(super) fn next_event(state: &LedgerState, seed: u8, cost: u64) -> SupplyChainEvent {
         next_draft(state, cost).sign(&SigningKey::from_bytes(&[seed; 32]))
     }
 
@@ -615,7 +620,7 @@ mod tests {
         }
     }
 
-    fn pubkey(seed: u8) -> String {
+    pub(super) fn pubkey(seed: u8) -> String {
         hex::encode(
             SigningKey::from_bytes(&[seed; 32])
                 .verifying_key()

@@ -1,13 +1,40 @@
 #![forbid(unsafe_code)]
 
 use std::error::Error;
+use std::time::Duration;
 
-use node_p2p::LedgerState;
+use api_gateway::Peer;
+use ed25519_dalek::SigningKey;
+use node_p2p::{LedgerState, SharedLedger, SyncReport};
 use tokio::net::TcpListener;
 
 /// Loopback only by default: the API has no authentication.
 const DEFAULT_ADDR: &str = "127.0.0.1:8080";
 const DEFAULT_DATABASE: &str = "openledger.db";
+const DEFAULT_SYNC_INTERVAL_SECS: u64 = 10;
+
+/// Reads a key file as written by `openledger keygen`.
+fn node_key(path: &str) -> Result<SigningKey, Box<dyn Error>> {
+    let mut seed = [0_u8; 32];
+    hex::decode_to_slice(std::fs::read_to_string(path)?.trim(), &mut seed)
+        .map_err(|_| "NODE_KEY_FILE enthält keinen 32-Byte-Hex-Schlüssel")?;
+    Ok(SigningKey::from_bytes(&seed))
+}
+
+/// Pulls from every peer, forever. A peer that fails is tried again.
+async fn sync_loop(ledger: SharedLedger, peers: Vec<Peer>, interval: Duration) {
+    let mut ticker = tokio::time::interval(interval);
+    loop {
+        ticker.tick().await;
+        for peer in &peers {
+            match api_gateway::sync_once(&ledger, peer).await {
+                Ok(report) if report == SyncReport::default() => {}
+                Ok(report) => tracing::info!(peer = %peer.url, ?report, "snapshot applied"),
+                Err(error) => tracing::warn!(peer = %peer.url, %error, "sync failed"),
+            }
+        }
+    }
+}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -28,11 +55,36 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Ok(path) = std::env::var("GUARDIAN_RULES") {
         ledger.set_guardian_rules(&std::fs::read_to_string(path)?)?;
     }
+    let key = std::env::var("NODE_KEY_FILE")
+        .ok()
+        .map(|path| node_key(&path))
+        .transpose()?;
+    // Comma separated `<url>=<node public key>`.
+    let peers = std::env::var("PEERS")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|entry| !entry.trim().is_empty())
+        .map(|entry| Peer::parse(entry).ok_or_else(|| format!("Ungültiger Peer: {entry}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let interval = match std::env::var("SYNC_INTERVAL_SECS") {
+        Ok(value) => value.parse()?,
+        Err(_) => DEFAULT_SYNC_INTERVAL_SECS,
+    };
+    if interval == 0 {
+        return Err("SYNC_INTERVAL_SECS muss grösser als 0 sein".into());
+    }
     let ledger = ledger.into_shared();
+    if !peers.is_empty() {
+        tokio::spawn(sync_loop(
+            ledger.clone(),
+            peers,
+            Duration::from_secs(interval),
+        ));
+    }
     let listener = TcpListener::bind(&addr).await?;
     tracing::info!("OpenLedger Earth API auf http://{}", listener.local_addr()?);
 
-    axum::serve(listener, api_gateway::router(ledger))
+    axum::serve(listener, api_gateway::router(ledger, key))
         .with_graceful_shutdown(async {
             if let Err(error) = tokio::signal::ctrl_c().await {
                 tracing::error!(%error, "Ctrl-C-Handler nicht verfügbar");

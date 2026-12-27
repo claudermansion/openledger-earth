@@ -37,7 +37,7 @@ Dieses Repository enthält das Rust-Backend in [`backend/`](backend/).
 |---|---|
 | `ledger-kernel` | Events, Batches, Hash-Kette, Signaturen, Schlüsselregister, True-Cost-Regel |
 | `ai-guardian` | Deterministische Plausibilitätsregeln (kein ML-Modell) |
-| `node-p2p` | State-Management und Demo-Daten (noch **kein** P2P-Netzwerk) |
+| `node-p2p` | State-Management, Demo-Daten und signierte Snapshots |
 | `api-gateway` | REST-API |
 | `openledger-cli` | Edge-Signer: Schlüssel erzeugen, Events signieren und einreichen |
 
@@ -113,6 +113,28 @@ cargo run -q -p openledger-cli -- verify-disclosure --event event.json --disclos
 Das prüft Signatur und Commitments, nicht ob der Aussteller zugelassen ist. Es
 ist kein Zero-Knowledge-Beweis: Wer einen Grenzwert prüft, sieht den Wert.
 
+### Mehrere Nodes synchronisieren
+
+Jeder Node hat einen eigenen Schlüssel (`openledger keygen --out node.key`) und
+liefert damit unter `GET /api/v1/snapshot` seinen signierten Stand. Die Peers
+holt er selbst ab:
+
+```bash
+NODE_KEY_FILE=node-a.key BIND_ADDR=127.0.0.1:8081 DATABASE_PATH=a.db cargo run -p api-gateway
+```
+
+```bash
+PEERS=http://127.0.0.1:8081=<pubkey-a> BIND_ADDR=127.0.0.1:8082 DATABASE_PATH=b.db cargo run -p api-gateway
+```
+
+- Abgeholt wird alle 10 Sekunden (`SYNC_INTERVAL_SECS`); mehrere Peers durch Komma
+  getrennt. Für beide Richtungen braucht jeder Node den anderen in `PEERS`.
+- Neue Events werden geprüft wie eingereichte. `TRUSTED_ISSUERS` muss deshalb auf
+  allen Nodes gleich sein.
+- Hat ein zugelassener Peer eine Charge angehalten, hält auch dieser Node sie an.
+- Weichen zwei Ketten voneinander ab, bleibt jede unverändert; das Server-Log
+  meldet den Konflikt.
+
 ## Tests und Lints
 
 ```bash
@@ -133,6 +155,7 @@ Kani-Beweise für die Kernregeln: [FORMAL_VERIFICATION.md](backend/specs/FORMAL_
 | GET | `/api/v1/batches` | Liste aller Batches inkl. Events |
 | GET | `/api/v1/batches/{id}` | Ein Batch; `404` falls unbekannt |
 | GET | `/api/v1/guardian/logs` | Log-Einträge, neueste zuerst |
+| GET | `/api/v1/snapshot` | Signierter Stand des Nodes (nur mit `NODE_KEY_FILE`) |
 | POST | `/api/v1/batches/{id}/simulate-anomaly` | `{ rejected_event, batch }`; `404` unbekannt, `409` bereits angehalten |
 | POST | `/api/v1/events` | Signiertes Event einreichen: `201` Batch; `403` nicht autorisiert, `404` Batch unbekannt, `409` angehalten oder nicht am Kettenende, `422` Regelverstoss (Batch wird angehalten) |
 | POST | `/api/v1/reset` | `204`, neue Epoche mit signiertem Ausgangszustand |
@@ -217,6 +240,10 @@ Vor einem produktiven Einsatz zu schliessen:
   Koordinaten. Ökostromverträge kennt die Strommix-Prüfung nicht.
 - **Keine Zero-Knowledge-Beweise.** Die Regeln des Guardians prüfen Commitments
   nicht. Namen und Anzahl der Commitments sind öffentlich.
+- **Vertrauen in Peers.** Ein zugelassener Peer kann jede Charge anhalten.
+  Konflikte werden nicht aufgelöst, `reset` eines Nodes wird nicht weitergegeben,
+  und ein Peer mit Alarm hält die Charge danach erneut an. Jeder Abruf überträgt
+  den gesamten Stand (Obergrenze 10 MB).
 - **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode und ist immer zugelassen.
   Wer den Server erreicht, kann damit Events anhängen oder Chargen anhalten.
 - **Statisches `/health`.** Die Werte bleiben auch bei angehaltenem Batch gleich.

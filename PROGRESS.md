@@ -13,10 +13,12 @@ Stand: 2026-12-28
 - **#5 Oracle-Adapter mit Mock-Fallback:** 53 Tests, 5/5 Kani-Beweise
 - **#6 Gesalzene Commitments:** 55 Tests, 5/5 Kani-Beweise. Meilenstein 2 ist damit
   abgeschlossen.
+- **#7 Node-Synchronisation über signierte Snapshots:** 62 Tests, 5/5 Kani-Beweise,
+  mit zwei Server-Prozessen geprüft
 - #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
-1. #7 Node-Synchronisation über signierte Snapshots (Start Meilenstein 3)
+1. #8 Dockerfile und docker-compose mit 3 Nodes
 
 ## Architektur-Entscheidungen
 - Persistenz nur in `node-p2p`; `ledger-kernel` bleibt ohne I/O.
@@ -42,8 +44,14 @@ Stand: 2026-12-28
   Fehler antwortet `mock_site`. Ein Befund nennt die Quelle.
 - Vertrauliche Werte stehen nur als gesalzener Hash im Event (`commitments`);
   Offenlegung prüft `SupplyChainEvent::verify_disclosure`.
+- Synchronisation ist Pull-basiert (`PEERS`), es gibt keinen Schreib-Endpunkt für
+  Peers. Neue Events laufen durch `submit_event`; Halts zugelassener Peers werden
+  übernommen (`CheckType::PeerReport`).
 
 ## Offen / bekannt
+- Sync: keine Konfliktauflösung (nur Server-Log), voller Stand je Abruf (10 MB),
+  `reset` wirkt nur lokal. Snapshots haben keinen Zeitstempel; ein alter Halt lässt
+  sich nach einem `reset` erneut einspielen.
 - Selektive Offenlegung ist kein Zero-Knowledge-Beweis; ein Grenzwert lässt sich nur
   belegen, indem man den Wert dem Prüfer zeigt. Die CLI prüft die Zulassung des
   Ausstellers nicht.

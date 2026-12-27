@@ -1,9 +1,11 @@
 // Panicking is how a test fails; this also covers the helper functions.
 #![allow(clippy::unwrap_used)]
 
+use api_gateway::Peer;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode, header};
+use ed25519_dalek::SigningKey;
 use node_p2p::LedgerState;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -26,7 +28,7 @@ async fn call(app: &Router, method: Method, uri: &str) -> (StatusCode, Value) {
 }
 
 fn app() -> Router {
-    api_gateway::router(LedgerState::in_memory().unwrap().into_shared())
+    api_gateway::router(LedgerState::in_memory().unwrap().into_shared(), None)
 }
 
 #[tokio::test]
@@ -124,4 +126,35 @@ async fn submitting_events_maps_refusals_to_status_codes() {
 
     let (_, after) = call(&app, Method::GET, uri).await;
     assert_eq!(after, batch);
+}
+
+/// Two nodes over real HTTP: an alarm raised on one reaches the other.
+#[tokio::test]
+async fn a_node_pulls_the_halt_of_its_peer() {
+    let key = SigningKey::from_bytes(&[3; 32]);
+    let pubkey = hex::encode(key.verifying_key().to_bytes());
+    let remote = LedgerState::in_memory().unwrap().into_shared();
+    remote
+        .write()
+        .await
+        .simulate_anomaly("AT-STEEL-2026-02", 0)
+        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = api_gateway::router(remote, Some(key));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let local = LedgerState::in_memory().unwrap().into_shared();
+    let stranger = Peer::parse(&format!("{url}={}", "00".repeat(32))).unwrap();
+    assert!(api_gateway::sync_once(&local, &stranger).await.is_err());
+    let peer = Peer::parse(&format!("{url}/={pubkey}")).unwrap();
+    let report = api_gateway::sync_once(&local, &peer).await.unwrap();
+    assert_eq!(report.halted, ["AT-STEEL-2026-02"]);
+}
+
+#[tokio::test]
+async fn snapshot_needs_a_node_key() {
+    let (status, _) = call(&app(), Method::GET, "/api/v1/snapshot").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(Peer::parse("node-b:8080"), None);
 }

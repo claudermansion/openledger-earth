@@ -58,6 +58,8 @@ pub enum CheckType {
     ProtectedArea,
     /// Less CO2 than the used electricity alone would cause.
     GridMix,
+    /// Another node halted the batch.
+    PeerReport,
     /// Cryptographic and True-Cost checks of the ledger kernel.
     LedgerIntegrity,
     /// All checks of a step together.
