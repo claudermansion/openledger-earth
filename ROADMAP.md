@@ -2,7 +2,7 @@
 
 ## Phase 1 – Persistenz & Edge-Kryptografie
 
-- [ ] [#1](https://github.com/claudermansion/openledger-earth/issues/1) Append-Only SQLite-Persistenz in node-p2p
+- [x] [#1](https://github.com/claudermansion/openledger-earth/issues/1) Append-Only SQLite-Persistenz in node-p2p
 - [ ] [#2](https://github.com/claudermansion/openledger-earth/issues/2) Edge-Signer CLI und POST /api/v1/events
 - [ ] [#3](https://github.com/claudermansion/openledger-earth/issues/3) Kani-Beweise für Append-Only und Signatur-Prüfung
 

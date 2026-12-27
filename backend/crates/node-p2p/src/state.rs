@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use ai_guardian::{CheckType, GuardianLogEntry, GuardianVerifier, LogStatus};
@@ -7,6 +8,7 @@ use thiserror::Error;
 use tokio::sync::RwLock;
 
 use crate::demo;
+use crate::store::{Store, StoredLog};
 
 /// Every kilogram of CO2 has to be covered by at least this much True Cost.
 pub const MIN_COST_PER_KG_CENTS: u64 = 20;
@@ -19,28 +21,60 @@ pub enum StateError {
     BatchNotFound(String),
     #[error("Charge {0} ist bereits angehalten")]
     BatchAlreadyHalted(String),
+    #[error("Speicherfehler: {0}")]
+    Storage(String),
+    #[error("Gespeicherte Daten sind ungültig: {0}")]
+    Corrupted(String),
+}
+
+impl From<rusqlite::Error> for StateError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Storage(error.to_string())
+    }
+}
+
+impl From<serde_json::Error> for StateError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Corrupted(error.to_string())
+    }
+}
+
+/// What a submission changes. Computed first, persisted, then applied.
+struct Outcome {
+    batch: SupplyChainBatch,
+    accepted: Option<SupplyChainEvent>,
+    log: StoredLog,
 }
 
 #[derive(Debug)]
 pub struct LedgerState {
     batches: Vec<SupplyChainBatch>,
     /// Oldest first.
-    logs: Vec<GuardianLogEntry>,
+    logs: Vec<StoredLog>,
     guardian: GuardianVerifier,
     issuers: IssuerRegistry,
     key: SigningKey,
-}
-
-impl Default for LedgerState {
-    fn default() -> Self {
-        Self::new()
-    }
+    store: Store,
+    epoch: i64,
 }
 
 impl LedgerState {
-    /// The signed initial state. Deterministic: every call yields the same data.
+    /// Loads the database at `path`, or seeds it with the signed demo data.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, StateError> {
+        Self::load(Store::open(path.as_ref())?)
+    }
+
+    /// A state that is lost when dropped, for tests and demos.
+    pub fn in_memory() -> Result<Self, StateError> {
+        Self::load(Store::in_memory()?)
+    }
+
     #[must_use]
-    pub fn new() -> Self {
+    pub fn into_shared(self) -> SharedLedger {
+        Arc::new(RwLock::new(self))
+    }
+
+    fn load(store: Store) -> Result<Self, StateError> {
         let key = demo::signing_key();
         // The demo key is the only admitted issuer.
         let mut issuers = IssuerRegistry::new();
@@ -51,18 +85,69 @@ impl LedgerState {
             guardian: GuardianVerifier::default(),
             issuers,
             key,
+            store,
+            epoch: 1,
         };
-        demo::seed(&mut state);
-        state
+        match state.store.current_epoch()? {
+            Some(epoch) => state.replay(epoch)?,
+            None => state.seed_epoch(1)?,
+        }
+        Ok(state)
     }
 
-    #[must_use]
-    pub fn shared() -> SharedLedger {
-        Arc::new(RwLock::new(Self::new()))
+    /// Rebuilds an epoch, re-verifying every stored event.
+    fn replay(&mut self, epoch: i64) -> Result<(), StateError> {
+        let mut batches = demo::batches();
+        for event in self.store.events(epoch)? {
+            let batch = batches
+                .iter_mut()
+                .find(|batch| batch.id == event.batch_id)
+                .ok_or_else(|| StateError::Corrupted(format!("Charge {}", event.batch_id)))?;
+            batch
+                .append_event(event, MIN_COST_PER_KG_CENTS, &self.issuers)
+                .map_err(|error| StateError::Corrupted(error.to_string()))?;
+        }
+        let logs = self.store.logs(epoch)?;
+        for (entry, halt_reason) in &logs {
+            if let Some(reason) = halt_reason
+                && let Some(batch) = batches.iter_mut().find(|b| b.id == entry.batch_id)
+            {
+                batch.halt(reason.clone());
+            }
+        }
+        self.batches = batches;
+        self.logs = logs;
+        self.epoch = epoch;
+        Ok(())
     }
 
-    pub fn reset(&mut self) {
-        *self = Self::new();
+    /// Builds the demo data and stores it as a new epoch in one transaction.
+    fn seed_epoch(&mut self, epoch: i64) -> Result<(), StateError> {
+        let mut batches = demo::batches();
+        let mut logs = Vec::new();
+        for (index, mut draft) in demo::drafts(&batches) {
+            batches[index]
+                .head_hash()
+                .clone_into(&mut draft.previous_hash);
+            let outcome = self.evaluate(&batches[index], logs.len(), draft.sign(&self.key));
+            logs.push(outcome.log);
+            batches[index] = outcome.batch;
+        }
+        let events = batches.iter().flat_map(|batch| &batch.events);
+        self.store.start_epoch(epoch, events, &logs)?;
+        self.batches = batches;
+        self.logs = logs;
+        self.epoch = epoch;
+        Ok(())
+    }
+
+    /// Starts a new epoch with the initial data. Older epochs are kept.
+    pub fn reset(&mut self) -> Result<(), StateError> {
+        let next = self
+            .epoch
+            .checked_add(1)
+            .ok_or_else(|| StateError::Corrupted("Epoche".into()))?;
+        self.seed_epoch(next)
     }
 
     #[must_use]
@@ -77,7 +162,11 @@ impl LedgerState {
 
     #[must_use]
     pub fn logs_newest_first(&self) -> Vec<GuardianLogEntry> {
-        self.logs.iter().rev().cloned().collect()
+        self.logs
+            .iter()
+            .rev()
+            .map(|(entry, _)| entry.clone())
+            .collect()
     }
 
     /// Submits a validly signed but implausible transport step: 4,500 kg CO2
@@ -106,7 +195,7 @@ impl LedgerState {
         }
         .sign(&self.key);
 
-        self.submit(index, event.clone());
+        self.submit(index, event.clone())?;
         Ok(event)
     }
 
@@ -117,23 +206,25 @@ impl LedgerState {
             .ok_or_else(|| StateError::BatchNotFound(batch_id.to_owned()))
     }
 
-    pub(crate) fn add_batch(&mut self, batch: SupplyChainBatch) -> usize {
-        self.batches.push(batch);
-        self.batches.len() - 1
+    /// Persists the outcome of a submission before applying it, so a failed
+    /// write leaves the state unchanged.
+    fn submit(&mut self, index: usize, event: SupplyChainEvent) -> Result<(), StateError> {
+        let outcome = self.evaluate(&self.batches[index], self.logs.len(), event);
+        self.store
+            .append(self.epoch, outcome.accepted.as_ref(), &outcome.log)?;
+        self.batches[index] = outcome.batch;
+        self.logs.push(outcome.log);
+        Ok(())
     }
 
-    pub(crate) fn batch_at(&self, index: usize) -> &SupplyChainBatch {
-        &self.batches[index]
-    }
-
-    pub(crate) fn key(&self) -> &SigningKey {
-        &self.key
-    }
-
-    /// Runs guardian and kernel checks. The event is only stored if both pass,
-    /// otherwise the batch is halted. Writes exactly one log entry.
-    pub(crate) fn submit(&mut self, index: usize, event: SupplyChainEvent) {
-        let batch = &mut self.batches[index];
+    /// Runs guardian and kernel checks. The event is only accepted if both pass,
+    /// otherwise the batch is halted. Yields exactly one log entry.
+    fn evaluate(
+        &self,
+        batch: &SupplyChainBatch,
+        log_count: usize,
+        event: SupplyChainEvent,
+    ) -> Outcome {
         let findings = self.guardian.inspect(batch.events.last(), &event);
         let timestamp_utc = event.timestamp_utc;
         let step_name = event.step_name.clone();
@@ -141,13 +232,16 @@ impl LedgerState {
         // Dry run on a copy, so that the log can name every violation.
         let mut candidate = batch.clone();
         let kernel_error = candidate
-            .append_event(event, MIN_COST_PER_KG_CENTS, &self.issuers)
+            .append_event(event.clone(), MIN_COST_PER_KG_CENTS, &self.issuers)
             .err();
-
+        let mut next = batch.clone();
+        let mut accepted = None;
+        let mut halt_reason = None;
         let (check_type, status, confidence_percent, message) = if findings.is_empty()
             && kernel_error.is_none()
         {
-            *batch = candidate;
+            next = candidate;
+            accepted = Some(event);
             (
                 CheckType::StepVerification,
                 LogStatus::Verified,
@@ -172,7 +266,8 @@ impl LedgerState {
                 .chain(kernel_error.map(|error| error.to_string()))
                 .collect();
             let reasons = reasons.join("; ");
-            batch.halt(reasons.clone());
+            next.halt(reasons.clone());
+            halt_reason = Some(reasons.clone());
             (
                 check_type,
                 LogStatus::Alert,
@@ -181,15 +276,20 @@ impl LedgerState {
             )
         };
 
-        self.logs.push(GuardianLogEntry {
-            id: self.logs.len() as u64 + 1,
+        let entry = GuardianLogEntry {
+            id: log_count as u64 + 1,
             timestamp_utc,
-            batch_id: self.batches[index].id.clone(),
+            batch_id: batch.id.clone(),
             check_type,
             message,
             confidence_percent,
             status,
-        });
+        };
+        Outcome {
+            batch: next,
+            accepted,
+            log: (entry, halt_reason),
+        }
     }
 }
 
@@ -200,9 +300,33 @@ mod tests {
     const TIMBER: &str = "AT-TIMBER-2026-01";
     const STEEL: &str = "AT-STEEL-2026-02";
 
+    fn state() -> LedgerState {
+        LedgerState::in_memory().unwrap()
+    }
+
+    /// A database file that is removed again after the test.
+    struct TempDb(std::path::PathBuf);
+
+    impl TempDb {
+        fn new(name: &str) -> Self {
+            let file = format!("openledger-{}-{name}.db", std::process::id());
+            Self(std::env::temp_dir().join(file))
+        }
+    }
+
+    impl Drop for TempDb {
+        fn drop(&mut self) {
+            for suffix in ["", "-wal", "-shm"] {
+                let mut path = self.0.clone().into_os_string();
+                path.push(suffix);
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+
     #[test]
     fn seed_has_two_verified_batches_with_four_signed_steps() {
-        let state = LedgerState::new();
+        let state = state();
         let ids: Vec<&str> = state.batches().iter().map(|b| b.id.as_str()).collect();
         assert_eq!(ids, [TIMBER, STEEL]);
         for batch in state.batches() {
@@ -227,12 +351,12 @@ mod tests {
 
     #[test]
     fn seed_is_deterministic() {
-        assert_eq!(LedgerState::new().batches(), LedgerState::new().batches());
+        assert_eq!(state().batches(), state().batches());
     }
 
     #[test]
     fn anomaly_halts_only_the_target_and_logs_one_alert() {
-        let mut state = LedgerState::new();
+        let mut state = state();
         let before = state.batch(STEEL).unwrap().clone();
         let rejected = state.simulate_anomaly(STEEL, 1_800_000_000).unwrap();
 
@@ -253,7 +377,7 @@ mod tests {
 
     #[test]
     fn repeated_or_unknown_anomaly_is_an_error_without_log() {
-        let mut state = LedgerState::new();
+        let mut state = state();
         state.simulate_anomaly(TIMBER, 0).unwrap();
         assert_eq!(
             state.simulate_anomaly(TIMBER, 0),
@@ -268,17 +392,17 @@ mod tests {
 
     #[test]
     fn reset_restores_the_initial_state() {
-        let mut state = LedgerState::new();
+        let mut state = state();
         state.simulate_anomaly(TIMBER, 0).unwrap();
-        state.reset();
-        let fresh = LedgerState::new();
+        state.reset().unwrap();
+        let fresh = LedgerState::in_memory().unwrap();
         assert_eq!(state.batches(), fresh.batches());
         assert_eq!(state.logs_newest_first(), fresh.logs_newest_first());
     }
 
     #[test]
     fn unknown_issuer_halts_the_batch_and_is_logged() {
-        let mut state = LedgerState::new();
+        let mut state = state();
         let batch = state.batch(TIMBER).unwrap().clone();
         let event = EventDraft {
             batch_id: batch.id.clone(),
@@ -293,7 +417,7 @@ mod tests {
         }
         .sign(&SigningKey::from_bytes(&[9; 32]));
 
-        state.submit(0, event);
+        state.submit(0, event).unwrap();
 
         let after = state.batch(TIMBER).unwrap();
         assert!(matches!(after.status, BatchStatus::Halted { .. }));
@@ -302,5 +426,66 @@ mod tests {
         assert_eq!(log.status, LogStatus::Alert);
         assert_eq!(log.check_type, CheckType::LedgerIntegrity);
         assert!(log.message.contains("nicht zugelassen"));
+    }
+
+    #[test]
+    fn update_delete_and_replace_are_aborted() {
+        let state = state();
+        for table in ["ledger_epochs", "supply_chain_events", "guardian_log"] {
+            for sql in [
+                format!("UPDATE {table} SET epoch = 9"),
+                format!("DELETE FROM {table}"),
+                format!("INSERT OR REPLACE INTO {table} SELECT * FROM {table}"),
+            ] {
+                let error = state.store.execute(&sql).unwrap_err().to_string();
+                assert!(error.contains("append-only"), "{sql}: {error}");
+            }
+        }
+    }
+
+    #[test]
+    fn events_halt_and_log_survive_a_restart() {
+        let db = TempDb::new("restart");
+        let (batches, logs) = {
+            let mut state = LedgerState::open(&db.0).unwrap();
+            state.simulate_anomaly(STEEL, 1_800_000_000).unwrap();
+            (state.batches().to_vec(), state.logs_newest_first())
+        };
+        let reopened = LedgerState::open(&db.0).unwrap();
+        assert_eq!(reopened.batches(), batches);
+        assert_eq!(reopened.logs_newest_first(), logs);
+        let mode: String = rusqlite::Connection::open(&db.0)
+            .unwrap()
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+    }
+
+    #[test]
+    fn reset_keeps_the_history() {
+        let mut state = state();
+        state.simulate_anomaly(TIMBER, 0).unwrap();
+        state.reset().unwrap();
+        assert_eq!(state.store.logs(1).unwrap().len(), 9);
+        assert_eq!(state.store.events(1).unwrap().len(), 8);
+        assert_eq!(state.store.logs(2).unwrap().len(), 8);
+    }
+
+    #[test]
+    fn tampered_database_is_rejected_on_load() {
+        let db = TempDb::new("tamper");
+        drop(LedgerState::open(&db.0).unwrap());
+        rusqlite::Connection::open(&db.0)
+            .unwrap()
+            .execute_batch(
+                "DROP TRIGGER supply_chain_events_no_update;
+                 UPDATE supply_chain_events
+                 SET event_json = replace(event_json, 'Linz', 'Graz');",
+            )
+            .unwrap();
+        assert!(matches!(
+            LedgerState::open(&db.0),
+            Err(StateError::Corrupted(_))
+        ));
     }
 }

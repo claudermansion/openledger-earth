@@ -17,7 +17,7 @@ Dieses Repository enthält das Rust-Backend in [`backend/`](backend/).
                               v
    +------------------------------------------------------+
    | node-p2p             Arc<RwLock<LedgerState>>        |
-   |                      signierte Demo-Daten, Log       |
+   |                      SQLite, Demo-Daten, Log       |
    +------------+----------------------------+------------+
                 |                            |
                 v                            |
@@ -42,7 +42,7 @@ Dieses Repository enthält das Rust-Backend in [`backend/`](backend/).
 
 ## Start
 
-Voraussetzung: Rust 1.88 oder neuer.
+Voraussetzung: Rust 1.89 oder neuer.
 
 ```bash
 cd backend
@@ -53,6 +53,13 @@ cargo run -p api-gateway
 ```
 
 Die API läuft auf `http://127.0.0.1:8080`. Eine andere Adresse setzt `BIND_ADDR`.
+
+## Persistenz
+
+Die Daten liegen in einer SQLite-Datei (`openledger.db`, änderbar über
+`DATABASE_PATH`) im WAL-Modus. Trigger brechen `UPDATE`, `DELETE` und ersetzende
+`INSERT` ab. `reset` löscht nichts, sondern beginnt eine neue Epoche. Beim Start
+wird die aktuelle Epoche erneut vollständig verifiziert.
 
 ## Tests und Lints
 
@@ -75,7 +82,7 @@ Kani-Beweise für die Kernregeln: [FORMAL_VERIFICATION.md](backend/specs/FORMAL_
 | GET | `/api/v1/batches/{id}` | Ein Batch; `404` falls unbekannt |
 | GET | `/api/v1/guardian/logs` | Log-Einträge, neueste zuerst |
 | POST | `/api/v1/batches/{id}/simulate-anomaly` | `{ rejected_event, batch }`; `404` unbekannt, `409` bereits angehalten |
-| POST | `/api/v1/reset` | `204`, signierter Ausgangszustand |
+| POST | `/api/v1/reset` | `204`, neue Epoche mit signiertem Ausgangszustand |
 
 Demo-Batches: `AT-TIMBER-2026-01`, `AT-STEEL-2026-02`.
 Fehler haben die Form `{ "error": "..." }`.
@@ -142,7 +149,9 @@ Vor einem produktiven Einsatz zu schliessen:
 - **Statisches `/health`.** Die Werte bleiben auch bei angehaltenem Batch gleich.
 - **Keine Authentifizierung.** Jeder mit Zugriff kann `reset` aufrufen; durch CORS
   `permissive` auch jede im lokalen Browser geöffnete Webseite.
-- **Nur im Speicher.** Ein Neustart setzt alles zurück.
+- **Kein Schutz gegen Dateizugriff.** Wer die Datenbank schreiben kann, kann die
+  Trigger entfernen. Veränderte Events werden beim Start erkannt, abgeschnittene
+  Ketten oder gelöschte Alarme nicht.
 
 ## Lizenz
 

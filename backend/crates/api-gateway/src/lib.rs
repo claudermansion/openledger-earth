@@ -95,10 +95,10 @@ async fn simulate_anomaly(
     }))
 }
 
-async fn reset(State(ledger): State<SharedLedger>) -> StatusCode {
-    ledger.write().await.reset();
+async fn reset(State(ledger): State<SharedLedger>) -> Result<StatusCode, ApiError> {
+    ledger.write().await.reset()?;
     tracing::info!("ledger reset to signed initial state");
-    StatusCode::NO_CONTENT
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug)]
@@ -115,6 +115,12 @@ impl IntoResponse for ApiError {
         let status = match self.0 {
             StateError::BatchNotFound(_) => StatusCode::NOT_FOUND,
             StateError::BatchAlreadyHalted(_) => StatusCode::CONFLICT,
+            StateError::Storage(_) | StateError::Corrupted(_) => {
+                // Details stay in the server log, not in the response.
+                tracing::error!(error = %self.0, "ledger storage failed");
+                let body = serde_json::json!({ "error": "interner Speicherfehler" });
+                return (StatusCode::INTERNAL_SERVER_ERROR, Json(body)).into_response();
+            }
         };
         (
             status,

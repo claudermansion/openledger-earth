@@ -26,7 +26,7 @@ async fn call(app: &Router, method: Method, uri: &str) -> (StatusCode, Value) {
 }
 
 fn app() -> Router {
-    api_gateway::router(LedgerState::shared())
+    api_gateway::router(LedgerState::in_memory().unwrap().into_shared())
 }
 
 #[tokio::test]
