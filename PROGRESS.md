@@ -6,7 +6,7 @@ Stand: 2026-12-27
 - Backend-Workspace (4 Crates), Schlüsselregister, Kani-Beweise, Lizenzen
 - Regelwerk (`CLAUDE.md`), Roadmap (`ROADMAP.md`, Issues #1–#12)
 - **#1 SQLite-Persistenz:** 39 Tests, Clippy ohne Warnungen
-- CI-Workflow `.github/workflows/ci.yml` (fmt, Clippy, Tests, Kani)
+- #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
 1. #2 Edge-Signer CLI und `POST /api/v1/events`
