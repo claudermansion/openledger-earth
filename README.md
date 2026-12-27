@@ -143,3 +143,14 @@ Vor einem produktiven Einsatz zu schliessen:
 - **Keine Authentifizierung.** Jeder mit Zugriff kann `reset` aufrufen; durch CORS
   `permissive` auch jede im lokalen Browser geöffnete Webseite.
 - **Nur im Speicher.** Ein Neustart setzt alles zurück.
+
+## Lizenz
+
+Wahlweise unter
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT-Lizenz ([LICENSE-MIT](LICENSE-MIT))
+
+Sofern nicht ausdrücklich anders angegeben, wird jeder Beitrag, den du bewusst
+zur Aufnahme in dieses Projekt einreichst (im Sinne der Apache-2.0-Lizenz),
+ohne zusätzliche Bedingungen unter beiden Lizenzen wie oben lizenziert.
