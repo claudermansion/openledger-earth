@@ -23,6 +23,12 @@ pub struct SupplyChainEvent {
     pub co2_emissions_kg: u64,
     pub true_cost_cents: u64,
     pub sensor_source: String,
+    /// Mass of the goods. Signed if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass_kg: Option<u64>,
+    /// Length of a transport leg. Signed if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance_km: Option<u64>,
     pub issuer_pubkey: String,
     pub signature: String,
 }
@@ -39,6 +45,8 @@ pub struct EventDraft {
     pub co2_emissions_kg: u64,
     pub true_cost_cents: u64,
     pub sensor_source: String,
+    pub mass_kg: Option<u64>,
+    pub distance_km: Option<u64>,
 }
 
 impl EventDraft {
@@ -56,6 +64,8 @@ impl EventDraft {
             co2_emissions_kg: self.co2_emissions_kg,
             true_cost_cents: self.true_cost_cents,
             sensor_source: self.sensor_source,
+            mass_kg: self.mass_kg,
+            distance_km: self.distance_km,
             issuer_pubkey: hex::encode(key.verifying_key().to_bytes()),
             signature: String::new(),
         };
@@ -91,6 +101,14 @@ impl SupplyChainEvent {
         field(&self.true_cost_cents.to_be_bytes());
         field(self.sensor_source.as_bytes());
         field(self.issuer_pubkey.as_bytes());
+        // Absent values are not hashed, so older events keep their hash. The
+        // name in front keeps the two apart.
+        for (name, value) in [("mass_kg", self.mass_kg), ("distance_km", self.distance_km)] {
+            if let Some(value) = value {
+                field(name.as_bytes());
+                field(&value.to_be_bytes());
+            }
+        }
         hasher.finalize().into()
     }
 

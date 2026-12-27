@@ -32,6 +32,8 @@ fn draft(batch: &SupplyChainBatch) -> EventDraft {
         co2_emissions_kg: 100,
         true_cost_cents: 2_000,
         sensor_source: "IOT:T-1".into(),
+        mass_kg: None,
+        distance_km: None,
     }
 }
 
@@ -87,7 +89,7 @@ fn hashing_and_signing_are_deterministic() {
 #[test]
 fn every_hashed_field_changes_the_hash() {
     let original = draft(&batch()).sign(&key());
-    let mutations: [fn(&mut SupplyChainEvent); 10] = [
+    let mutations: [fn(&mut SupplyChainEvent); 12] = [
         |e| e.batch_id.push('x'),
         |e| e.step_index += 1,
         |e| e.step_name.push('x'),
@@ -97,6 +99,8 @@ fn every_hashed_field_changes_the_hash() {
         |e| e.co2_emissions_kg += 1,
         |e| e.true_cost_cents += 1,
         |e| e.sensor_source.push('x'),
+        |e| e.mass_kg = Some(0),
+        |e| e.distance_km = Some(0),
         |e| e.issuer_pubkey.push('x'),
     ];
     for mutate in mutations {
@@ -306,4 +310,24 @@ fn totals_saturate_instead_of_wrapping() {
     batch.append_event(event, MIN, &issuers()).unwrap();
     assert_eq!(batch.total_co2_kg, u64::MAX);
     assert_eq!(batch.total_true_cost_cents, u64::MAX);
+}
+
+#[test]
+fn optional_measurements_are_signed_and_cannot_be_swapped() {
+    let batch = batch();
+    let mut with_mass = draft(&batch);
+    with_mass.mass_kg = Some(7);
+    let event = with_mass.sign(&key());
+    event.verify_signature().unwrap();
+
+    let mut moved = event.clone();
+    moved.distance_km = moved.mass_kg.take();
+    assert_eq!(
+        moved.verify_signature(),
+        Err(VerificationError::EventHashMismatch)
+    );
+
+    // Without the values the wire format is unchanged.
+    let json = serde_json::to_value(draft(&batch).sign(&key())).unwrap();
+    assert!(json.get("mass_kg").is_none() && json.get("distance_km").is_none());
 }

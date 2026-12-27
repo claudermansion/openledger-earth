@@ -83,6 +83,10 @@ TRUSTED_ISSUERS=<pubkey> cargo run -p api-gateway
 cargo run -q -p openledger-cli -- sign-event --key edge.key --batch AT-TIMBER-2026-01 --step-index 4 --step-name Montage --location Graz --previous-hash <hash> --co2-kg 20 --true-cost-cents 900 --sensor IOT:GRZ-1 > event.json
 ```
 
+Optional belegen `--mass-kg` und `--distance-km` die Warenmasse und die
+Transportstrecke. Beide Werte werden mitsigniert (Felder `mass_kg`,
+`distance_km`); ohne sie bleiben Format und Hash wie bisher.
+
 ```bash
 cargo run -q -p openledger-cli -- submit --event event.json
 ```
@@ -162,6 +166,12 @@ Ein Event wird nur gespeichert, wenn alle Prüfungen bestehen:
 6. `true_cost_cents >= co2_emissions_kg * 20` (passt das Produkt nicht in `u64`, wird abgelehnt)
 7. Guardian: höchstens 2000 kg CO2 pro Schritt, Zeitstempel nicht rückläufig,
    Sensor-Quelle im Format `TYP:ID` (`IOT`, `SCALE`, `GPS`, `TELEMATICS`, `METER`)
+8. Guardian je Branche: CO2 pro Tonne Ware, maximale Transportdistanz, minimales
+   CO2 pro Tonnenkilometer
+
+Die Grenzwerte stehen in
+[rules.toml](backend/crates/ai-guardian/rules.toml) und sind Beispielwerte.
+Eine eigene Datei ersetzt sie: `GUARDIAN_RULES=<pfad> cargo run -p api-gateway`.
 
 Schlägt eine Prüfung fehl, wird das Event verworfen und der Batch auf `Halted`
 gesetzt. Er nimmt danach keine Events mehr an.
@@ -173,6 +183,8 @@ Vor einem produktiven Einsatz zu schliessen:
 - **Register nur im Code.** Neben dem Demo-Schlüssel gelten die Schlüssel aus
   `TRUSTED_ISSUERS`. Widerruf heisst Entfernen und Neustart; es gibt keine
   Bindung an Charge oder Schritt.
+- **Freiwillige Messwerte.** Ohne `mass_kg` und `distance_km` entfallen die
+  Branchenregeln, die sie brauchen. Ob die Angaben stimmen, prüft niemand.
 - **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode und ist immer zugelassen.
   Wer den Server erreicht, kann damit Events anhängen oder Chargen anhalten.
 - **Statisches `/health`.** Die Werte bleiben auch bei angehaltenem Batch gleich.

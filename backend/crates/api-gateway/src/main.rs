@@ -25,6 +25,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     {
         ledger.admit_issuer(pubkey)?;
     }
+    if let Ok(path) = std::env::var("GUARDIAN_RULES") {
+        ledger.set_guardian_rules(&std::fs::read_to_string(path)?)?;
+    }
     let ledger = ledger.into_shared();
     let listener = TcpListener::bind(&addr).await?;
     tracing::info!("OpenLedger Earth API auf http://{}", listener.local_addr()?);

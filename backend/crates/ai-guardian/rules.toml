@@ -1,0 +1,22 @@
+# Plausibility limits of the AI Guardian. Integers only.
+# The values are illustrative and not taken from an emission database.
+#
+# max_step_co2_kg         highest CO2 of a single step (required at the top)
+# max_co2_kg_per_tonne    highest CO2 per tonne of goods, needs `mass_kg`
+# max_distance_km         longest transport leg, needs `distance_km`
+# min_co2_g_per_tonne_km  lowest CO2 of a transport, needs both
+#
+# A rule is skipped if the event does not state the values it needs.
+# An industry overrides single values; the industry name is that of the batch.
+
+max_step_co2_kg = 2000
+
+[industry."Holzbau"]
+max_co2_kg_per_tonne = 500
+max_distance_km = 1500
+min_co2_g_per_tonne_km = 3
+
+[industry."Stahlindustrie"]
+max_co2_kg_per_tonne = 2500
+max_distance_km = 5000
+min_co2_g_per_tonne_km = 3

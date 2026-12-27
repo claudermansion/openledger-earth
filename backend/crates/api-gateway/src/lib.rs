@@ -130,7 +130,10 @@ impl IntoResponse for ApiError {
             StateError::BatchAlreadyHalted(_) | StateError::Stale(_) => StatusCode::CONFLICT,
             StateError::Unauthorized(_) => StatusCode::FORBIDDEN,
             StateError::Rejected(_) => StatusCode::UNPROCESSABLE_ENTITY,
-            StateError::Storage(_) | StateError::Corrupted(_) | StateError::InvalidIssuerKey => {
+            StateError::Storage(_)
+            | StateError::Corrupted(_)
+            | StateError::InvalidIssuerKey
+            | StateError::InvalidRules(_) => {
                 // Details stay in the server log, not in the response.
                 tracing::error!(error = %self.0, "ledger storage failed");
                 let body = serde_json::json!({ "error": "interner Speicherfehler" });

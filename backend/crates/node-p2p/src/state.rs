@@ -1,7 +1,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use ai_guardian::{CheckType, GuardianLogEntry, GuardianVerifier, LogStatus};
+use ai_guardian::{
+    CheckType, DEFAULT_RULES, GuardianLogEntry, GuardianRules, GuardianVerifier, LogStatus,
+};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use ledger_kernel::{
     BatchStatus, EventDraft, IssuerRegistry, SupplyChainBatch, SupplyChainEvent, VerificationError,
@@ -31,6 +33,8 @@ pub enum StateError {
     Rejected(String),
     #[error("Ungültiger Aussteller-Schlüssel")]
     InvalidIssuerKey,
+    #[error("Ungültige Guardian-Regeln: {0}")]
+    InvalidRules(String),
     #[error("Speicherfehler: {0}")]
     Storage(String),
     #[error("Gespeicherte Daten sind ungültig: {0}")]
@@ -47,6 +51,12 @@ impl From<serde_json::Error> for StateError {
     fn from(error: serde_json::Error) -> Self {
         Self::Corrupted(error.to_string())
     }
+}
+
+fn parse_guardian(rules: &str) -> Result<GuardianVerifier, StateError> {
+    GuardianRules::from_toml(rules)
+        .map(GuardianVerifier::new)
+        .map_err(|error| StateError::InvalidRules(error.to_string()))
 }
 
 fn parse_issuer(pubkey_hex: &str) -> Result<VerifyingKey, StateError> {
@@ -91,6 +101,12 @@ impl LedgerState {
         let key = parse_issuer(pubkey_hex)?;
         self.store.record_issuer(&hex::encode(key.to_bytes()))?;
         self.issuers.trust(&key);
+        Ok(())
+    }
+
+    /// Replaces the built-in plausibility rules for all further events.
+    pub fn set_guardian_rules(&mut self, toml: &str) -> Result<(), StateError> {
+        self.guardian = parse_guardian(toml)?;
         Ok(())
     }
 
@@ -144,7 +160,7 @@ impl LedgerState {
         let mut state = Self {
             batches: Vec::new(),
             logs: Vec::new(),
-            guardian: GuardianVerifier::default(),
+            guardian: parse_guardian(DEFAULT_RULES)?,
             issuers,
             key,
             store,
@@ -259,6 +275,8 @@ impl LedgerState {
             co2_emissions_kg: 4_500,
             true_cost_cents: 1_500,
             sensor_source: "TELEMATICS:UNKNOWN-TRUCK".into(),
+            mass_kg: None,
+            distance_km: None,
         }
         .sign(&self.key);
 
@@ -292,7 +310,9 @@ impl LedgerState {
         log_count: usize,
         event: SupplyChainEvent,
     ) -> Outcome {
-        let findings = self.guardian.inspect(batch.events.last(), &event);
+        let findings = self
+            .guardian
+            .inspect(&batch.industry, batch.events.last(), &event);
         let timestamp_utc = event.timestamp_utc;
         let step_name = event.step_name.clone();
 
@@ -481,6 +501,8 @@ mod tests {
             co2_emissions_kg: 10,
             true_cost_cents: 1_000,
             sensor_source: "IOT:X-1".into(),
+            mass_kg: None,
+            distance_km: None,
         }
         .sign(&SigningKey::from_bytes(&[9; 32]));
 
@@ -578,6 +600,8 @@ mod tests {
             co2_emissions_kg: 10,
             true_cost_cents: cost,
             sensor_source: "IOT:X-1".into(),
+            mass_kg: None,
+            distance_km: None,
         }
         .sign(&SigningKey::from_bytes(&[seed; 32]))
     }
@@ -588,6 +612,52 @@ mod tests {
                 .verifying_key()
                 .to_bytes(),
         )
+    }
+
+    #[test]
+    fn industry_rules_halt_the_batch_and_can_be_replaced() {
+        // 10 kg CO2 for 1 kg of timber.
+        let heavy = |state: &LedgerState| {
+            let mut draft = next_event(state, 9, 1_000);
+            draft.mass_kg = Some(1);
+            EventDraft {
+                batch_id: draft.batch_id,
+                step_index: draft.step_index,
+                step_name: draft.step_name,
+                location: draft.location,
+                previous_hash: draft.previous_hash,
+                timestamp_utc: draft.timestamp_utc,
+                co2_emissions_kg: draft.co2_emissions_kg,
+                true_cost_cents: draft.true_cost_cents,
+                sensor_source: draft.sensor_source,
+                mass_kg: draft.mass_kg,
+                distance_km: None,
+            }
+            .sign(&SigningKey::from_bytes(&[9; 32]))
+        };
+        let mut strict = state();
+        strict.admit_issuer(&pubkey(9)).unwrap();
+        let event = heavy(&strict);
+        assert!(matches!(
+            strict.submit_event(event),
+            Err(StateError::Rejected(_))
+        ));
+        assert_eq!(
+            strict.logs_newest_first()[0].check_type,
+            CheckType::MassRatio
+        );
+
+        let mut relaxed = state();
+        relaxed.admit_issuer(&pubkey(9)).unwrap();
+        assert!(matches!(
+            relaxed.set_guardian_rules("max_step_co2 = 1"),
+            Err(StateError::InvalidRules(_))
+        ));
+        relaxed
+            .set_guardian_rules("max_step_co2_kg = 2000")
+            .unwrap();
+        let event = heavy(&relaxed);
+        assert_eq!(relaxed.submit_event(event).unwrap().events.len(), 5);
     }
 
     #[test]

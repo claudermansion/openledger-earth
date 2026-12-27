@@ -9,10 +9,11 @@ Stand: 2026-12-28
 - **#2 Edge-Signer CLI und `POST /api/v1/events`:** 45 Tests, End-to-End geprüft
 - **#3 Kani-Beweise für Append-Only und Zulassungsschranke:** 5 Harnesses, 45 Tests.
   Meilenstein 1 ist damit abgeschlossen.
+- **#4 Branchen-Plausibilitätsregeln (TOML):** 50 Tests, 5/5 Kani-Beweise
 - #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
-1. #4 TOML-Plausibilitätsregeln in `ai-guardian` (Start Meilenstein 2)
+1. #5 Oracle-Adapter mit deterministischem Mock-Fallback
 
 ## Architektur-Entscheidungen
 - Persistenz nur in `node-p2p`; `ledger-kernel` bleibt ohne I/O.
@@ -30,8 +31,15 @@ Stand: 2026-12-28
   gespeichert, damit alte Events nach dem Entfernen eines Schlüssels noch laden.
 - Event-Listen ändern sich nur über `rules::apply`, die Prüfreihenfolge steht in
   `rules::admit`; beide sind mit Kani bewiesen.
+- Guardian-Grenzwerte kommen aus `ai-guardian/rules.toml` (eingebettet, per
+  `GUARDIAN_RULES` ersetzbar); sie gelten nur für neue Events, nicht beim Laden.
+- `mass_kg` und `distance_km` sind optionale Event-Felder und nur dann Teil des
+  Hashes, wenn sie gesetzt sind. Alte Events und Datenbanken bleiben gültig.
 
 ## Offen / bekannt
+- Branchenregeln greifen nur, wenn das Event die Messwerte angibt. Eine Pflicht zur
+  Angabe je Branche gibt es nicht.
+- Die Grenzwerte in `rules.toml` sind Beispielwerte ohne Quelle.
 - Repo heisst `openledger-earth` (vorhanden), nicht `openledger-core`.
 - `npm run build` entfällt, bis `frontend/` existiert (#9).
 - Abgeschnittene Ketten oder gelöschte Alarme erkennt das Laden nicht.

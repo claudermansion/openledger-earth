@@ -16,7 +16,7 @@ const USAGE: &str = "\
 openledger keygen --out <key-file>
 openledger sign-event --key <key-file> --batch <id> --step-index <n>
     --step-name <text> --location <text> --previous-hash <hex>
-    --co2-kg <n> --true-cost-cents <n> --sensor <TYPE:ID> [--timestamp <unix>]
+    --co2-kg <n> --true-cost-cents <n> --sensor <TYPE:ID> [--timestamp <unix>] [--mass-kg <n>] [--distance-km <n>]
 openledger submit --event <json-file|-> [--url http://127.0.0.1:8080]";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -93,6 +93,14 @@ impl Options {
             .map_err(|_| format!("--{name} ist keine gültige Zahl: {value}").into())
     }
 
+    fn optional_number<T: std::str::FromStr>(&mut self, name: &str) -> Result<Option<T>> {
+        if self.0.contains_key(name) {
+            self.number(name).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
     fn finish(&self) -> Result<()> {
         match self.0.keys().next() {
             Some(name) => Err(format!("Unbekannte Option --{name}").into()),
@@ -127,10 +135,9 @@ fn read_key(path: &Path) -> Result<SigningKey> {
 
 fn sign_event(mut options: Options) -> Result<String> {
     let key = read_key(Path::new(&options.take("key")?))?;
-    let timestamp_utc = if options.0.contains_key("timestamp") {
-        options.number("timestamp")?
-    } else {
-        SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()
+    let timestamp_utc = match options.optional_number("timestamp")? {
+        Some(timestamp) => timestamp,
+        None => SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
     };
     let draft = EventDraft {
         batch_id: options.take("batch")?,
@@ -142,6 +149,8 @@ fn sign_event(mut options: Options) -> Result<String> {
         co2_emissions_kg: options.number("co2-kg")?,
         true_cost_cents: options.number("true-cost-cents")?,
         sensor_source: options.take("sensor")?,
+        mass_kg: options.optional_number("mass-kg")?,
+        distance_km: options.optional_number("distance-km")?,
     };
     options.finish()?;
     Ok(serde_json::to_string_pretty(&draft.sign(&key))?)
@@ -198,7 +207,7 @@ mod tests {
         let json = run(&args(&format!(
             "sign-event --key {file} --batch B-1 --step-index 0 --step-name Ernte \
              --location Graz --previous-hash 00 --co2-kg 5 --true-cost-cents 100 \
-             --sensor IOT:1 --timestamp 42"
+             --sensor IOT:1 --timestamp 42 --mass-kg 9"
         )))
         .unwrap();
         std::fs::remove_file(&path).unwrap();
@@ -207,6 +216,7 @@ mod tests {
         event.verify_signature().unwrap();
         assert_eq!(event.issuer_pubkey, pubkey);
         assert_eq!(event.timestamp_utc, 42);
+        assert_eq!((event.mass_kg, event.distance_km), (Some(9), None));
     }
 
     #[test]
