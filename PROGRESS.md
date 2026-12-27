@@ -6,10 +6,10 @@ Stand: 2026-12-27
 - Backend-Workspace (4 Crates), Schlüsselregister, Kani-Beweise, Lizenzen
 - Regelwerk (`CLAUDE.md`), Roadmap (`ROADMAP.md`, Issues #1–#12)
 - **#1 SQLite-Persistenz:** 39 Tests, Clippy ohne Warnungen
+- CI-Workflow `.github/workflows/ci.yml` (fmt, Clippy, Tests, Kani)
 
 ## Nächste Schritte
-1. CI (GitHub Actions; separates Issue ausserhalb der Roadmap)
-2. #2 Edge-Signer CLI und `POST /api/v1/events`
+1. #2 Edge-Signer CLI und `POST /api/v1/events`
 
 ## Architektur-Entscheidungen
 - Persistenz nur in `node-p2p`; `ledger-kernel` bleibt ohne I/O.
