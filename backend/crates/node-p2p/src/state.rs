@@ -277,6 +277,7 @@ impl LedgerState {
             sensor_source: "TELEMATICS:UNKNOWN-TRUCK".into(),
             mass_kg: None,
             distance_km: None,
+            energy_kwh: None,
         }
         .sign(&self.key);
 
@@ -503,6 +504,7 @@ mod tests {
             sensor_source: "IOT:X-1".into(),
             mass_kg: None,
             distance_km: None,
+            energy_kwh: None,
         }
         .sign(&SigningKey::from_bytes(&[9; 32]));
 
@@ -602,6 +604,7 @@ mod tests {
             sensor_source: "IOT:X-1".into(),
             mass_kg: None,
             distance_km: None,
+            energy_kwh: None,
         }
         .sign(&SigningKey::from_bytes(&[seed; 32]))
     }
@@ -632,6 +635,7 @@ mod tests {
                 sensor_source: draft.sensor_source,
                 mass_kg: draft.mass_kg,
                 distance_km: None,
+                energy_kwh: None,
             }
             .sign(&SigningKey::from_bytes(&[9; 32]))
         };

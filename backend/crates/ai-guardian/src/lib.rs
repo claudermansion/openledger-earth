@@ -2,10 +2,15 @@
 //! Despite the name there is no model involved: same input, same verdict.
 #![forbid(unsafe_code)]
 
+mod oracle;
+
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use ledger_kernel::SupplyChainEvent;
 use serde::{Deserialize, Serialize};
+
+pub use oracle::{Oracle, OracleError, SiteData, mock_site};
 
 /// The rules shipped with the crate, see `rules.toml`.
 pub const DEFAULT_RULES: &str = include_str!("../rules.toml");
@@ -49,6 +54,10 @@ pub enum CheckType {
     MassRatio,
     /// Length of a transport and its CO2 per tonne-kilometre.
     TransportDistance,
+    /// The site lies in a protected area.
+    ProtectedArea,
+    /// Less CO2 than the used electricity alone would cause.
+    GridMix,
     /// Cryptographic and True-Cost checks of the ledger kernel.
     LedgerIntegrity,
     /// All checks of a step together.
@@ -84,12 +93,23 @@ pub struct GuardianLogEntry {
 #[derive(Debug, Clone)]
 pub struct GuardianVerifier {
     rules: GuardianRules,
+    oracle: Option<Arc<dyn Oracle>>,
 }
 
 impl GuardianVerifier {
     #[must_use]
     pub fn new(rules: GuardianRules) -> Self {
-        Self { rules }
+        Self {
+            rules,
+            oracle: None,
+        }
+    }
+
+    /// Asks `oracle` about sites instead of the mock.
+    #[must_use]
+    pub fn with_oracle(mut self, oracle: Arc<dyn Oracle>) -> Self {
+        self.oracle = Some(oracle);
+        self
     }
 
     /// Returns all violated rules; an empty list means the event is plausible.
@@ -122,6 +142,7 @@ impl GuardianVerifier {
         }
 
         inspect_measurements(limits, event, &mut findings);
+        self.inspect_site(event, &mut findings);
 
         if let Some(previous) = previous
             && event.timestamp_utc < previous.timestamp_utc
@@ -146,6 +167,44 @@ impl GuardianVerifier {
         }
 
         findings
+    }
+
+    fn inspect_site(&self, event: &SupplyChainEvent, findings: &mut Vec<Finding>) {
+        // A failing source must not block the ledger; the finding names who
+        // answered.
+        let answer = self
+            .oracle
+            .as_ref()
+            .and_then(|oracle| oracle.site(&event.location).ok());
+        let source = if answer.is_some() { "Oracle" } else { "Mock" };
+        let site = answer.unwrap_or_else(|| mock_site(&event.location));
+        let mut flag = |check_type, message: String| {
+            findings.push(Finding {
+                check_type,
+                message: format!("{message} (Quelle: {source})"),
+                // External data can be outdated or imprecise.
+                confidence_percent: 80,
+            });
+        };
+
+        if let Some(area) = site.protected_area {
+            flag(
+                CheckType::ProtectedArea,
+                format!("Standort liegt im Schutzgebiet {area}"),
+            );
+        }
+        if let (Some(energy_kwh), Some(grid)) = (event.energy_kwh, site.grid_g_co2_per_kwh)
+            && u128::from(event.co2_emissions_kg).saturating_mul(1_000)
+                < u128::from(energy_kwh).saturating_mul(grid.into())
+        {
+            flag(
+                CheckType::GridMix,
+                format!(
+                    "{} kg CO2 sind zu wenig für {energy_kwh} kWh bei {grid} g CO2 pro kWh",
+                    event.co2_emissions_kg
+                ),
+            );
+        }
     }
 }
 
@@ -228,6 +287,7 @@ mod tests {
             sensor_source: sensor.into(),
             mass_kg: None,
             distance_km: None,
+            energy_kwh: None,
             issuer_pubkey: String::new(),
             signature: String::new(),
         }
@@ -316,6 +376,55 @@ mod tests {
             violated(None, &next),
             [CheckType::TransportDistance, CheckType::TransportDistance]
         );
+    }
+
+    #[derive(Debug)]
+    struct Fixed(Result<SiteData, OracleError>);
+
+    impl Oracle for Fixed {
+        fn site(&self, _: &str) -> Result<SiteData, OracleError> {
+            self.0.clone()
+        }
+    }
+
+    fn at(location: &str, co2: u64, energy_kwh: Option<u64>) -> SupplyChainEvent {
+        SupplyChainEvent {
+            location: location.into(),
+            energy_kwh,
+            ..event(co2, 1, "IOT:A-1")
+        }
+    }
+
+    #[test]
+    fn mock_flags_protected_areas_and_too_little_co2_for_the_power() {
+        let park = at("Forststrasse, Nationalpark Kalkalpen", 1, None);
+        assert_eq!(violated(None, &park), [CheckType::ProtectedArea]);
+        // The mock grid has 100 g per kWh, so 1000 kWh need 100 kg.
+        assert_eq!(violated(None, &at("Linz", 100, Some(1_000))), []);
+        assert_eq!(
+            violated(None, &at("Linz", 99, Some(1_000))),
+            [CheckType::GridMix]
+        );
+    }
+
+    #[test]
+    fn oracle_answer_replaces_the_mock() {
+        let green = SiteData {
+            protected_area: None,
+            grid_g_co2_per_kwh: Some(0),
+        };
+        let guardian = verifier(DEFAULT_RULES).with_oracle(Arc::new(Fixed(Ok(green))));
+        let next = at("Nationalpark Kalkalpen", 1, Some(1_000));
+        assert_eq!(guardian.inspect("Holzbau", None, &next), []);
+    }
+
+    #[test]
+    fn failing_oracle_falls_back_to_the_mock() {
+        let broken = Fixed(Err(OracleError("offline".into())));
+        let guardian = verifier(DEFAULT_RULES).with_oracle(Arc::new(broken));
+        let findings = guardian.inspect("Holzbau", None, &at("Nationalpark Gesäuse", 1, None));
+        assert_eq!(findings.len(), 1);
+        assert!(findings[0].message.ends_with("(Quelle: Mock)"));
     }
 
     #[test]

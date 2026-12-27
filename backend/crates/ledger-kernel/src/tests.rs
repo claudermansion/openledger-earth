@@ -34,6 +34,7 @@ fn draft(batch: &SupplyChainBatch) -> EventDraft {
         sensor_source: "IOT:T-1".into(),
         mass_kg: None,
         distance_km: None,
+        energy_kwh: None,
     }
 }
 
@@ -89,7 +90,7 @@ fn hashing_and_signing_are_deterministic() {
 #[test]
 fn every_hashed_field_changes_the_hash() {
     let original = draft(&batch()).sign(&key());
-    let mutations: [fn(&mut SupplyChainEvent); 12] = [
+    let mutations: [fn(&mut SupplyChainEvent); 13] = [
         |e| e.batch_id.push('x'),
         |e| e.step_index += 1,
         |e| e.step_name.push('x'),
@@ -101,6 +102,7 @@ fn every_hashed_field_changes_the_hash() {
         |e| e.sensor_source.push('x'),
         |e| e.mass_kg = Some(0),
         |e| e.distance_km = Some(0),
+        |e| e.energy_kwh = Some(0),
         |e| e.issuer_pubkey.push('x'),
     ];
     for mutate in mutations {

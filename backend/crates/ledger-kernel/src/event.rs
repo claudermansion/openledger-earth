@@ -29,6 +29,9 @@ pub struct SupplyChainEvent {
     /// Length of a transport leg. Signed if present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distance_km: Option<u64>,
+    /// Electricity used by the step. Signed if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy_kwh: Option<u64>,
     pub issuer_pubkey: String,
     pub signature: String,
 }
@@ -47,6 +50,7 @@ pub struct EventDraft {
     pub sensor_source: String,
     pub mass_kg: Option<u64>,
     pub distance_km: Option<u64>,
+    pub energy_kwh: Option<u64>,
 }
 
 impl EventDraft {
@@ -66,6 +70,7 @@ impl EventDraft {
             sensor_source: self.sensor_source,
             mass_kg: self.mass_kg,
             distance_km: self.distance_km,
+            energy_kwh: self.energy_kwh,
             issuer_pubkey: hex::encode(key.verifying_key().to_bytes()),
             signature: String::new(),
         };
@@ -103,7 +108,11 @@ impl SupplyChainEvent {
         field(self.issuer_pubkey.as_bytes());
         // Absent values are not hashed, so older events keep their hash. The
         // name in front keeps the two apart.
-        for (name, value) in [("mass_kg", self.mass_kg), ("distance_km", self.distance_km)] {
+        for (name, value) in [
+            ("mass_kg", self.mass_kg),
+            ("distance_km", self.distance_km),
+            ("energy_kwh", self.energy_kwh),
+        ] {
             if let Some(value) = value {
                 field(name.as_bytes());
                 field(&value.to_be_bytes());

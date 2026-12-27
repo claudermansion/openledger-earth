@@ -85,7 +85,8 @@ cargo run -q -p openledger-cli -- sign-event --key edge.key --batch AT-TIMBER-20
 
 Optional belegen `--mass-kg` und `--distance-km` die Warenmasse und die
 Transportstrecke. Beide Werte werden mitsigniert (Felder `mass_kg`,
-`distance_km`); ohne sie bleiben Format und Hash wie bisher.
+`distance_km`); ohne sie bleiben Format und Hash wie bisher. Ebenso belegt
+`--energy-kwh` den Stromverbrauch (`energy_kwh`).
 
 ```bash
 cargo run -q -p openledger-cli -- submit --event event.json
@@ -168,6 +169,12 @@ Ein Event wird nur gespeichert, wenn alle Prüfungen bestehen:
    Sensor-Quelle im Format `TYP:ID` (`IOT`, `SCALE`, `GPS`, `TELEMATICS`, `METER`)
 8. Guardian je Branche: CO2 pro Tonne Ware, maximale Transportdistanz, minimales
    CO2 pro Tonnenkilometer
+9. Oracle: Standort nicht in einem Schutzgebiet, CO2 nicht geringer als allein
+   der angegebene Strom verursacht
+
+Eine echte Datenquelle ist noch nicht angeschlossen. Der Server antwortet aus
+einem festen Mock: vier österreichische Nationalparks (Textvergleich mit
+`location`) und 100 g CO2 pro kWh.
 
 Die Grenzwerte stehen in
 [rules.toml](backend/crates/ai-guardian/rules.toml) und sind Beispielwerte.
@@ -183,8 +190,10 @@ Vor einem produktiven Einsatz zu schliessen:
 - **Register nur im Code.** Neben dem Demo-Schlüssel gelten die Schlüssel aus
   `TRUSTED_ISSUERS`. Widerruf heisst Entfernen und Neustart; es gibt keine
   Bindung an Charge oder Schritt.
-- **Freiwillige Messwerte.** Ohne `mass_kg` und `distance_km` entfallen die
-  Branchenregeln, die sie brauchen. Ob die Angaben stimmen, prüft niemand.
+- **Freiwillige Messwerte.** Ohne `mass_kg`, `distance_km` und `energy_kwh`
+  entfallen die Regeln, die sie brauchen. Ob die Angaben stimmen, prüft niemand.
+- **Oracle nur als Mock.** Schutzgebiete werden am Ortsnamen erkannt, nicht an
+  Koordinaten. Ökostromverträge kennt die Strommix-Prüfung nicht.
 - **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode und ist immer zugelassen.
   Wer den Server erreicht, kann damit Events anhängen oder Chargen anhalten.
 - **Statisches `/health`.** Die Werte bleiben auch bei angehaltenem Batch gleich.

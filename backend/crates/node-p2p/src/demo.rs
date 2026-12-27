@@ -121,6 +121,7 @@ pub(crate) fn drafts(batches: &[SupplyChainBatch]) -> Vec<(usize, EventDraft)> {
                 sensor_source: sensor.into(),
                 mass_kg: None,
                 distance_km: None,
+                energy_kwh: None,
             };
             drafts.push((index, draft));
         }

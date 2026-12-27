@@ -10,10 +10,11 @@ Stand: 2026-12-28
 - **#3 Kani-Beweise für Append-Only und Zulassungsschranke:** 5 Harnesses, 45 Tests.
   Meilenstein 1 ist damit abgeschlossen.
 - **#4 Branchen-Plausibilitätsregeln (TOML):** 50 Tests, 5/5 Kani-Beweise
+- **#5 Oracle-Adapter mit Mock-Fallback:** 53 Tests, 5/5 Kani-Beweise
 - #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
-1. #5 Oracle-Adapter mit deterministischem Mock-Fallback
+1. #6 Gesalzene Commitments
 
 ## Architektur-Entscheidungen
 - Persistenz nur in `node-p2p`; `ledger-kernel` bleibt ohne I/O.
@@ -35,8 +36,13 @@ Stand: 2026-12-28
   `GUARDIAN_RULES` ersetzbar); sie gelten nur für neue Events, nicht beim Laden.
 - `mass_kg` und `distance_km` sind optionale Event-Felder und nur dann Teil des
   Hashes, wenn sie gesetzt sind. Alte Events und Datenbanken bleiben gültig.
+- Externe Daten kommen über das Trait `ai_guardian::Oracle`; ohne Adapter oder bei
+  Fehler antwortet `mock_site`. Ein Befund nennt die Quelle.
 
 ## Offen / bekannt
+- Kein echter Oracle-Adapter; `node-p2p` bietet noch keinen Weg, einen zu setzen.
+- Fällt ein Oracle aus, steht das nur in Befunden, nicht im Log geprüfter Events.
+  Der Aufruf ist synchron und läuft unter der Ledger-Sperre.
 - Branchenregeln greifen nur, wenn das Event die Messwerte angibt. Eine Pflicht zur
   Angabe je Branche gibt es nicht.
 - Die Grenzwerte in `rules.toml` sind Beispielwerte ohne Quelle.

@@ -16,7 +16,7 @@ const USAGE: &str = "\
 openledger keygen --out <key-file>
 openledger sign-event --key <key-file> --batch <id> --step-index <n>
     --step-name <text> --location <text> --previous-hash <hex>
-    --co2-kg <n> --true-cost-cents <n> --sensor <TYPE:ID> [--timestamp <unix>] [--mass-kg <n>] [--distance-km <n>]
+    --co2-kg <n> --true-cost-cents <n> --sensor <TYPE:ID> [--timestamp <unix>] [--mass-kg <n>] [--distance-km <n>] [--energy-kwh <n>]
 openledger submit --event <json-file|-> [--url http://127.0.0.1:8080]";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -151,6 +151,7 @@ fn sign_event(mut options: Options) -> Result<String> {
         sensor_source: options.take("sensor")?,
         mass_kg: options.optional_number("mass-kg")?,
         distance_km: options.optional_number("distance-km")?,
+        energy_kwh: options.optional_number("energy-kwh")?,
     };
     options.finish()?;
     Ok(serde_json::to_string_pretty(&draft.sign(&key))?)
