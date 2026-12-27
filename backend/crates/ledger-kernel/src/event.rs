@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -32,6 +34,10 @@ pub struct SupplyChainEvent {
     /// Electricity used by the step. Signed if present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub energy_kwh: Option<u64>,
+    /// Name and salted hash of values the issuer keeps to itself, see
+    /// `Disclosure`. Signed if present.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub commitments: BTreeMap<String, String>,
     pub issuer_pubkey: String,
     pub signature: String,
 }
@@ -51,6 +57,7 @@ pub struct EventDraft {
     pub mass_kg: Option<u64>,
     pub distance_km: Option<u64>,
     pub energy_kwh: Option<u64>,
+    pub commitments: BTreeMap<String, String>,
 }
 
 impl EventDraft {
@@ -71,6 +78,7 @@ impl EventDraft {
             mass_kg: self.mass_kg,
             distance_km: self.distance_km,
             energy_kwh: self.energy_kwh,
+            commitments: self.commitments,
             issuer_pubkey: hex::encode(key.verifying_key().to_bytes()),
             signature: String::new(),
         };
@@ -117,6 +125,12 @@ impl SupplyChainEvent {
                 field(name.as_bytes());
                 field(&value.to_be_bytes());
             }
+        }
+        // The tag per entry keeps names apart from the fields above.
+        for (name, commitment) in &self.commitments {
+            field(b"commitment");
+            field(name.as_bytes());
+            field(commitment.as_bytes());
         }
         hasher.finalize().into()
     }

@@ -10,7 +10,7 @@
 
 - [x] [#4](https://github.com/claudermansion/openledger-earth/issues/4) Branchen-Plausibilitätsregeln (TOML) im ai-guardian
 - [x] [#5](https://github.com/claudermansion/openledger-earth/issues/5) Oracle-Adapter-Schnittstelle im ai-guardian
-- [ ] [#6](https://github.com/claudermansion/openledger-earth/issues/6) Privacy-Preserving Proofs
+- [x] [#6](https://github.com/claudermansion/openledger-earth/issues/6) Privacy-Preserving Proofs
 
 ## Phase 3 – Dezentrale Föderation & Deployment
 

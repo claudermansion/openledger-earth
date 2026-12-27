@@ -26,6 +26,8 @@ pub enum VerificationError {
         required_cents: u64,
         actual_cents: u64,
     },
+    #[error("Offenlegung passt zu keinem Commitment des Events")]
+    CommitmentMismatch,
     #[error("Arithmetischer Überlauf bei der Kosten- oder Emissionsberechnung")]
     ArithmeticOverflow,
 }

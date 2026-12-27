@@ -1,8 +1,8 @@
 use ed25519_dalek::SigningKey;
 
 use crate::{
-    BatchStatus, EventDraft, GENESIS_HASH, IssuerRegistry, SupplyChainBatch, SupplyChainEvent,
-    VerificationError,
+    BatchStatus, Disclosure, EventDraft, GENESIS_HASH, IssuerRegistry, SupplyChainBatch,
+    SupplyChainEvent, VerificationError,
 };
 
 const MIN: u64 = 20;
@@ -35,6 +35,7 @@ fn draft(batch: &SupplyChainBatch) -> EventDraft {
         mass_kg: None,
         distance_km: None,
         energy_kwh: None,
+        commitments: std::collections::BTreeMap::new(),
     }
 }
 
@@ -90,7 +91,7 @@ fn hashing_and_signing_are_deterministic() {
 #[test]
 fn every_hashed_field_changes_the_hash() {
     let original = draft(&batch()).sign(&key());
-    let mutations: [fn(&mut SupplyChainEvent); 13] = [
+    let mutations: [fn(&mut SupplyChainEvent); 14] = [
         |e| e.batch_id.push('x'),
         |e| e.step_index += 1,
         |e| e.step_name.push('x'),
@@ -103,6 +104,9 @@ fn every_hashed_field_changes_the_hash() {
         |e| e.mass_kg = Some(0),
         |e| e.distance_km = Some(0),
         |e| e.energy_kwh = Some(0),
+        |e| {
+            e.commitments.insert("x".into(), "y".into());
+        },
         |e| e.issuer_pubkey.push('x'),
     ];
     for mutate in mutations {
@@ -332,4 +336,45 @@ fn optional_measurements_are_signed_and_cannot_be_swapped() {
     // Without the values the wire format is unchanged.
     let json = serde_json::to_value(draft(&batch).sign(&key())).unwrap();
     assert!(json.get("mass_kg").is_none() && json.get("distance_km").is_none());
+}
+
+#[test]
+fn disclosure_proves_one_committed_value_and_nothing_else() {
+    let price = Disclosure::new("supplier_price", "4200", [1; 32]);
+    let supplier = Disclosure::new("supplier", "Muster AG", [2; 32]);
+    let mut committed = draft(&batch());
+    for secret in [&price, &supplier] {
+        committed
+            .commitments
+            .insert(secret.name.clone(), secret.commitment());
+    }
+    let event = committed.sign(&key());
+
+    event.verify_disclosure(&price).unwrap();
+    // The event itself does not contain the values.
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("4200") && !json.contains("Muster AG"));
+
+    for wrong in [
+        Disclosure::new("supplier_price", "4201", [1; 32]),
+        Disclosure::new("supplier_price", "4200", [3; 32]),
+        Disclosure::new("supplier", "4200", [1; 32]),
+        Disclosure::new("unknown", "4200", [1; 32]),
+    ] {
+        assert_eq!(
+            event.verify_disclosure(&wrong),
+            Err(VerificationError::CommitmentMismatch)
+        );
+    }
+
+    // A swapped commitment breaks the signature.
+    let mut forged = event.clone();
+    let other = Disclosure::new("supplier_price", "1", [1; 32]);
+    forged
+        .commitments
+        .insert(other.name.clone(), other.commitment());
+    assert_eq!(
+        forged.verify_disclosure(&other),
+        Err(VerificationError::EventHashMismatch)
+    );
 }

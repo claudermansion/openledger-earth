@@ -288,6 +288,7 @@ mod tests {
             mass_kg: None,
             distance_km: None,
             energy_kwh: None,
+            commitments: std::collections::BTreeMap::new(),
             issuer_pubkey: String::new(),
             signature: String::new(),
         }

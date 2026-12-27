@@ -11,10 +11,12 @@ Stand: 2026-12-28
   Meilenstein 1 ist damit abgeschlossen.
 - **#4 Branchen-Plausibilitätsregeln (TOML):** 50 Tests, 5/5 Kani-Beweise
 - **#5 Oracle-Adapter mit Mock-Fallback:** 53 Tests, 5/5 Kani-Beweise
+- **#6 Gesalzene Commitments:** 55 Tests, 5/5 Kani-Beweise. Meilenstein 2 ist damit
+  abgeschlossen.
 - #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
-1. #6 Gesalzene Commitments
+1. #7 Node-Synchronisation über signierte Snapshots (Start Meilenstein 3)
 
 ## Architektur-Entscheidungen
 - Persistenz nur in `node-p2p`; `ledger-kernel` bleibt ohne I/O.
@@ -38,8 +40,13 @@ Stand: 2026-12-28
   Hashes, wenn sie gesetzt sind. Alte Events und Datenbanken bleiben gültig.
 - Externe Daten kommen über das Trait `ai_guardian::Oracle`; ohne Adapter oder bei
   Fehler antwortet `mock_site`. Ein Befund nennt die Quelle.
+- Vertrauliche Werte stehen nur als gesalzener Hash im Event (`commitments`);
+  Offenlegung prüft `SupplyChainEvent::verify_disclosure`.
 
 ## Offen / bekannt
+- Selektive Offenlegung ist kein Zero-Knowledge-Beweis; ein Grenzwert lässt sich nur
+  belegen, indem man den Wert dem Prüfer zeigt. Die CLI prüft die Zulassung des
+  Ausstellers nicht.
 - Kein echter Oracle-Adapter; `node-p2p` bietet noch keinen Weg, einen zu setzen.
 - Fällt ein Oracle aus, steht das nur in Befunden, nicht im Log geprüfter Events.
   Der Aufruf ist synchron und läuft unter der Ledger-Sperre.

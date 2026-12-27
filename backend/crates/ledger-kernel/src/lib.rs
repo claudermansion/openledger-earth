@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod batch;
+mod commitment;
 mod error;
 mod event;
 #[cfg(kani)]
@@ -10,6 +11,7 @@ mod registry;
 mod rules;
 
 pub use batch::{BatchStatus, SupplyChainBatch};
+pub use commitment::Disclosure;
 pub use error::VerificationError;
 pub use event::{EventDraft, GENESIS_HASH, SupplyChainEvent};
 

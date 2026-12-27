@@ -278,6 +278,7 @@ impl LedgerState {
             mass_kg: None,
             distance_km: None,
             energy_kwh: None,
+            commitments: std::collections::BTreeMap::new(),
         }
         .sign(&self.key);
 
@@ -505,6 +506,7 @@ mod tests {
             mass_kg: None,
             distance_km: None,
             energy_kwh: None,
+            commitments: std::collections::BTreeMap::new(),
         }
         .sign(&SigningKey::from_bytes(&[9; 32]));
 
@@ -591,6 +593,10 @@ mod tests {
     }
 
     fn next_event(state: &LedgerState, seed: u8, cost: u64) -> SupplyChainEvent {
+        next_draft(state, cost).sign(&SigningKey::from_bytes(&[seed; 32]))
+    }
+
+    fn next_draft(state: &LedgerState, cost: u64) -> EventDraft {
         let batch = state.batch(TIMBER).unwrap();
         EventDraft {
             batch_id: batch.id.clone(),
@@ -605,8 +611,8 @@ mod tests {
             mass_kg: None,
             distance_km: None,
             energy_kwh: None,
+            commitments: std::collections::BTreeMap::new(),
         }
-        .sign(&SigningKey::from_bytes(&[seed; 32]))
     }
 
     fn pubkey(seed: u8) -> String {
@@ -621,23 +627,9 @@ mod tests {
     fn industry_rules_halt_the_batch_and_can_be_replaced() {
         // 10 kg CO2 for 1 kg of timber.
         let heavy = |state: &LedgerState| {
-            let mut draft = next_event(state, 9, 1_000);
+            let mut draft = next_draft(state, 1_000);
             draft.mass_kg = Some(1);
-            EventDraft {
-                batch_id: draft.batch_id,
-                step_index: draft.step_index,
-                step_name: draft.step_name,
-                location: draft.location,
-                previous_hash: draft.previous_hash,
-                timestamp_utc: draft.timestamp_utc,
-                co2_emissions_kg: draft.co2_emissions_kg,
-                true_cost_cents: draft.true_cost_cents,
-                sensor_source: draft.sensor_source,
-                mass_kg: draft.mass_kg,
-                distance_km: None,
-                energy_kwh: None,
-            }
-            .sign(&SigningKey::from_bytes(&[9; 32]))
+            draft.sign(&SigningKey::from_bytes(&[9; 32]))
         };
         let mut strict = state();
         strict.admit_issuer(&pubkey(9)).unwrap();

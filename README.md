@@ -92,6 +92,27 @@ Transportstrecke. Beide Werte werden mitsigniert (Felder `mass_kg`,
 cargo run -q -p openledger-cli -- submit --event event.json
 ```
 
+### Selektive Offenlegung
+
+Vertrauliche Werte gehen nicht ins Ledger. Beim Signieren kommt nur je ein
+gesalzener SHA-256-Hash ins Event (`commitments`), die Salts bleiben beim
+Aussteller:
+
+```bash
+echo '{"lieferant":"Muster AG","einkaufspreis_cent":"4200"}' > secrets.json
+```
+
+`sign-event` bekommt zusätzlich `--secrets secrets.json --disclosure-out
+offen.json`. Ein Prüfer erhält das Event und aus `offen.json` nur die Einträge,
+die er sehen soll:
+
+```bash
+cargo run -q -p openledger-cli -- verify-disclosure --event event.json --disclosure offen.json
+```
+
+Das prüft Signatur und Commitments, nicht ob der Aussteller zugelassen ist. Es
+ist kein Zero-Knowledge-Beweis: Wer einen Grenzwert prüft, sieht den Wert.
+
 ## Tests und Lints
 
 ```bash
@@ -194,6 +215,8 @@ Vor einem produktiven Einsatz zu schliessen:
   entfallen die Regeln, die sie brauchen. Ob die Angaben stimmen, prüft niemand.
 - **Oracle nur als Mock.** Schutzgebiete werden am Ortsnamen erkannt, nicht an
   Koordinaten. Ökostromverträge kennt die Strommix-Prüfung nicht.
+- **Keine Zero-Knowledge-Beweise.** Die Regeln des Guardians prüfen Commitments
+  nicht. Namen und Anzahl der Commitments sind öffentlich.
 - **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode und ist immer zugelassen.
   Wer den Server erreicht, kann damit Events anhängen oder Chargen anhalten.
 - **Statisches `/health`.** Die Werte bleiben auch bei angehaltenem Batch gleich.

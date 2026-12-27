@@ -122,6 +122,7 @@ pub(crate) fn drafts(batches: &[SupplyChainBatch]) -> Vec<(usize, EventDraft)> {
                 mass_kg: None,
                 distance_km: None,
                 energy_kwh: None,
+                commitments: std::collections::BTreeMap::new(),
             };
             drafts.push((index, draft));
         }
