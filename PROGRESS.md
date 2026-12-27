@@ -7,10 +7,12 @@ Stand: 2026-12-28
 - Regelwerk (`CLAUDE.md`), Roadmap (`ROADMAP.md`, Issues #1–#12)
 - **#1 SQLite-Persistenz:** 39 Tests, Clippy ohne Warnungen
 - **#2 Edge-Signer CLI und `POST /api/v1/events`:** 45 Tests, End-to-End geprüft
+- **#3 Kani-Beweise für Append-Only und Zulassungsschranke:** 5 Harnesses, 45 Tests.
+  Meilenstein 1 ist damit abgeschlossen.
 - #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
-1. #3 Kani-Beweise für Append-Only und Signatur-Prüfung (schliesst Meilenstein 1)
+1. #4 TOML-Plausibilitätsregeln in `ai-guardian` (Start Meilenstein 2)
 
 ## Architektur-Entscheidungen
 - Persistenz nur in `node-p2p`; `ledger-kernel` bleibt ohne I/O.
@@ -26,6 +28,8 @@ Stand: 2026-12-28
   halten die Charge an.
 - Zusätzliche Aussteller über `TRUSTED_ISSUERS`. Je zugelassene Schlüssel werden
   gespeichert, damit alte Events nach dem Entfernen eines Schlüssels noch laden.
+- Event-Listen ändern sich nur über `rules::apply`, die Prüfreihenfolge steht in
+  `rules::admit`; beide sind mit Kani bewiesen.
 
 ## Offen / bekannt
 - Repo heisst `openledger-earth` (vorhanden), nicht `openledger-core`.
@@ -35,3 +39,6 @@ Stand: 2026-12-28
   von localhost abschaltbar machen (spätestens #8).
 - Keine Längenprüfung der Textfelder und kein Rate-Limit (#11).
 - Regel 1 (Zero-Bloat): #2 hat keine Komplexität abgebaut.
+- Die Felder von `SupplyChainBatch` sind öffentlich; Append-only ist nicht durch das
+  Typsystem erzwungen.
+- Ed25519 und SHA-256 sind nicht formal bewiesen, nur getestet.

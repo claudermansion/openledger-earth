@@ -1,8 +1,8 @@
 //! Kani proof harnesses. Only compiled by `cargo kani`.
 //! See `backend/specs/FORMAL_VERIFICATION.md`.
 
-use crate::VerificationError;
-use crate::rules::{accumulate, check_chain_link, check_true_cost};
+use crate::rules::{accumulate, admit, apply, check_chain_link, check_true_cost};
+use crate::{BatchStatus, VerificationError};
 
 /// Number of events in the accumulation proof.
 const EVENTS: usize = 4;
@@ -68,4 +68,93 @@ fn proof_batch_total_accumulation_safe() {
     let cap = u128::from(u64::MAX);
     assert!(u128::from(total_co2_kg) == exact_co2.min(cap));
     assert!(u128::from(total_true_cost_cents) == exact_cost.min(cap));
+}
+
+/// Number of attempts in the append-only proof.
+const ATTEMPTS: usize = 3;
+
+/// Whatever is offered: earlier entries stay, at most the offered entry is added
+/// at the end, and after the first rejection nothing changes any more.
+#[kani::proof]
+#[kani::unwind(8)]
+fn proof_log_is_append_only_and_halt_is_final() {
+    let mut status = BatchStatus::Verified;
+    let mut log: Vec<u8> = Vec::with_capacity(ATTEMPTS);
+    let mut expected = [0_u8; ATTEMPTS];
+    let mut accepted = 0;
+    let mut rejected = false;
+
+    for _ in 0..ATTEMPTS {
+        let entry = kani::any::<u8>();
+        let valid = kani::any::<bool>();
+        let verdict = if valid {
+            Ok(entry)
+        } else {
+            Err(VerificationError::InvalidSignature)
+        };
+
+        let result = apply(&mut status, &mut log, verdict);
+
+        if valid && !rejected {
+            assert!(result.is_ok());
+            expected[accepted] = entry;
+            accepted += 1;
+        } else {
+            assert!(result.is_err());
+            rejected = true;
+        }
+
+        assert!(log.len() == accepted);
+        let mut index = 0;
+        while index < accepted {
+            assert!(log[index] == expected[index]);
+            index += 1;
+        }
+        assert!(matches!(status, BatchStatus::Verified) != rejected);
+    }
+}
+
+/// An event is admitted only with an intact chain link, a valid signature, a
+/// trusted issuer and a covering price. The outcome of the cryptography is
+/// symbolic: this proves the gate, not Ed25519.
+#[kani::proof]
+fn proof_only_authentic_events_are_admitted() {
+    let link_ok = kani::any::<bool>();
+    let signature_ok = kani::any::<bool>();
+    let trusted = kani::any::<bool>();
+    let price_ok = kani::any::<bool>();
+    let mut trust_asked = false;
+    let mut price_asked = false;
+
+    let result = admit(
+        if link_ok {
+            Ok(())
+        } else {
+            Err(VerificationError::BrokenChainHash)
+        },
+        || {
+            if signature_ok {
+                Ok(())
+            } else {
+                Err(VerificationError::InvalidSignature)
+            }
+        },
+        || {
+            trust_asked = true;
+            trusted
+        },
+        || {
+            price_asked = true;
+            if price_ok {
+                Ok(())
+            } else {
+                Err(VerificationError::ArithmeticOverflow)
+            }
+        },
+    );
+
+    assert!(result.is_ok() == (link_ok && signature_ok && trusted && price_ok));
+    // Nothing an unauthentic event claims about itself is evaluated.
+    assert!(trust_asked == (link_ok && signature_ok));
+    assert!(price_asked == (link_ok && signature_ok && trusted));
 }

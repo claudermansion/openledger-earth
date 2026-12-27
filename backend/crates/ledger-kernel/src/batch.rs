@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::rules::{accumulate, check_chain_link, check_true_cost};
+use crate::rules::{accumulate, admit, apply, check_chain_link, check_true_cost};
 use crate::{GENESIS_HASH, IssuerRegistry, SupplyChainEvent, VerificationError};
 
 /// Governance state of a batch.
@@ -71,32 +71,23 @@ impl SupplyChainBatch {
         min_cost_per_kg_cents: u64,
         issuers: &IssuerRegistry,
     ) -> Result<(), VerificationError> {
-        if let BatchStatus::Halted { reason } = &self.status {
-            return Err(VerificationError::BatchHalted {
-                reason: reason.clone(),
-            });
-        }
-        match self.check(&event, min_cost_per_kg_cents, issuers) {
-            Ok((total_co2_kg, total_true_cost_cents)) => {
-                self.total_co2_kg = total_co2_kg;
-                self.total_true_cost_cents = total_true_cost_cents;
-                self.events.push(event);
-                Ok(())
-            }
-            Err(error) => {
-                self.halt(error.to_string());
-                Err(error)
-            }
-        }
+        let (co2_kg, cost_cents) = (event.co2_emissions_kg, event.true_cost_cents);
+        let verdict = self
+            .check(&event, min_cost_per_kg_cents, issuers)
+            .map(|()| event);
+        apply(&mut self.status, &mut self.events, verdict)?;
+        self.total_co2_kg = accumulate(self.total_co2_kg, co2_kg);
+        self.total_true_cost_cents = accumulate(self.total_true_cost_cents, cost_cents);
+        Ok(())
     }
 
-    /// Returns the new totals if the event is acceptable.
+    /// Whether `event` may become the next entry. Changes nothing.
     fn check(
         &self,
         event: &SupplyChainEvent,
         min_cost_per_kg_cents: u64,
         issuers: &IssuerRegistry,
-    ) -> Result<(u64, u64), VerificationError> {
+    ) -> Result<(), VerificationError> {
         if event.batch_id != self.id {
             return Err(VerificationError::BatchIdMismatch {
                 expected: self.id.clone(),
@@ -111,20 +102,17 @@ impl SupplyChainBatch {
                 found: event.step_index,
             });
         }
-        check_chain_link(self.head_hash(), event.previous_hash.as_str())?;
-        event.verify_signature()?;
-        if !issuers.is_trusted(&event.issuer_pubkey) {
-            return Err(VerificationError::UntrustedIssuer);
-        }
-        check_true_cost(
-            event.co2_emissions_kg,
-            event.true_cost_cents,
-            min_cost_per_kg_cents,
-        )?;
-
-        Ok((
-            accumulate(self.total_co2_kg, event.co2_emissions_kg),
-            accumulate(self.total_true_cost_cents, event.true_cost_cents),
-        ))
+        admit(
+            check_chain_link(self.head_hash(), event.previous_hash.as_str()),
+            || event.verify_signature(),
+            || issuers.is_trusted(&event.issuer_pubkey),
+            || {
+                check_true_cost(
+                    event.co2_emissions_kg,
+                    event.true_cost_cents,
+                    min_cost_per_kg_cents,
+                )
+            },
+        )
     }
 }

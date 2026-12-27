@@ -1,7 +1,7 @@
 //! The pure governance rules. `SupplyChainBatch` uses exactly these functions,
 //! and `proofs.rs` verifies them with Kani.
 
-use crate::VerificationError;
+use crate::{BatchStatus, VerificationError};
 
 /// An event has to carry the hash of the current chain head.
 pub(crate) fn check_chain_link<T: PartialEq + ?Sized>(
@@ -32,6 +32,59 @@ pub(crate) fn check_true_cost(
         });
     }
     Ok(())
+}
+
+/// The order in which an event has to earn its place: chain link, hash and
+/// signature, issuer trust, price. Later checks run only if the earlier ones pass.
+pub(crate) fn admit(
+    link: Result<(), VerificationError>,
+    signature: impl FnOnce() -> Result<(), VerificationError>,
+    issuer_trusted: impl FnOnce() -> bool,
+    price: impl FnOnce() -> Result<(), VerificationError>,
+) -> Result<(), VerificationError> {
+    link?;
+    signature()?;
+    if !issuer_trusted() {
+        return Err(VerificationError::UntrustedIssuer);
+    }
+    price()
+}
+
+/// The only way an entry reaches a batch log. Entries are appended at the end
+/// or not at all, a rejection halts, and a halted log never changes again.
+pub(crate) fn apply<T>(
+    status: &mut BatchStatus,
+    log: &mut Vec<T>,
+    verdict: Result<T, VerificationError>,
+) -> Result<(), VerificationError> {
+    if let BatchStatus::Halted { reason } = status {
+        return Err(VerificationError::BatchHalted {
+            reason: reason.clone(),
+        });
+    }
+    match verdict {
+        Ok(entry) => {
+            log.push(entry);
+            Ok(())
+        }
+        Err(error) => {
+            *status = BatchStatus::Halted {
+                reason: halt_reason(&error),
+            };
+            Err(error)
+        }
+    }
+}
+
+#[cfg(not(kani))]
+fn halt_reason(error: &VerificationError) -> String {
+    error.to_string()
+}
+
+/// Text formatting is intractable for Kani; no proof depends on the wording.
+#[cfg(kani)]
+fn halt_reason(_: &VerificationError) -> String {
+    String::new()
 }
 
 /// Adds one event to a batch total. Stops at `u64::MAX` instead of wrapping.
