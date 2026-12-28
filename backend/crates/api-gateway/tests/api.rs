@@ -304,3 +304,33 @@ async fn import_takes_csv_and_a_broken_row_imports_nothing() {
     assert_eq!(status, StatusCode::CREATED, "{report}");
     assert_eq!(report["imported"], 2);
 }
+
+/// Every operation in `docs/openapi.json` exists on the router.
+#[tokio::test]
+async fn documented_operations_are_routed() {
+    let spec: Value = serde_json::from_str(include_str!("../../../../docs/openapi.json")).unwrap();
+    let key = SigningKey::from_bytes(&[3; 32]);
+    let app = api_gateway::router(LedgerState::in_memory().unwrap().into_shared(), Some(key));
+    let mut operations = 0;
+    for (path, item) in spec["paths"].as_object().unwrap() {
+        let uri = path.replace("{id}", "AT-TIMBER-2026-01");
+        for (name, method) in [("get", Method::GET), ("post", Method::POST)] {
+            let request = Request::builder()
+                .method(method)
+                .uri(&uri)
+                .body(Body::empty())
+                .unwrap();
+            let status = app.clone().oneshot(request).await.unwrap().status();
+            if item.get(name).is_some() {
+                operations += 1;
+                assert!(
+                    status != StatusCode::NOT_FOUND && status != StatusCode::METHOD_NOT_ALLOWED,
+                    "{name} {path}: {status}"
+                );
+            } else {
+                assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{name} {path}");
+            }
+        }
+    }
+    assert_eq!(operations, 9);
+}

@@ -16,7 +16,7 @@ checksum = "5a7de6b57eacbfc41e2b56113b8ddc1e884ec7f65c10f8613d90923444f195bc"
 
 [[package]]
 name = "ai-guardian"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ledger-kernel",
  "serde",
@@ -26,7 +26,7 @@ dependencies = [
 
 [[package]]
 name = "api-gateway"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ai-guardian",
  "axum",
@@ -561,7 +561,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "ledger-kernel"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "node-p2p"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ai-guardian",
  "ed25519-dalek",
@@ -666,7 +666,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openledger-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "csv",
  "ed25519-dalek",
