@@ -1,0 +1,46 @@
+# Test network of three nodes. Create the node keys first: ./deploy/init.sh
+#
+# The API has no authentication (reset included), so the ports are only
+# published on localhost.
+
+x-node: &node
+  image: openledger-earth:local
+  pull_policy: never
+  restart: unless-stopped
+
+x-env: &env
+  NODE_KEY_FILE: /data/node.key
+  TRUSTED_ISSUERS: ${TRUSTED_ISSUERS:-}
+  SYNC_INTERVAL_SECS: ${SYNC_INTERVAL_SECS:-10}
+
+services:
+  wien:
+    <<: *node
+    build: ./backend
+    pull_policy: build
+    environment:
+      <<: *env
+      PEERS: http://linz:8080=${LINZ_PUBKEY:-},http://graz:8080=${GRAZ_PUBKEY:-}
+    ports: ["127.0.0.1:8081:8080"]
+    volumes: ["wien:/data"]
+
+  linz:
+    <<: *node
+    environment:
+      <<: *env
+      PEERS: http://wien:8080=${WIEN_PUBKEY:-},http://graz:8080=${GRAZ_PUBKEY:-}
+    ports: ["127.0.0.1:8082:8080"]
+    volumes: ["linz:/data"]
+
+  graz:
+    <<: *node
+    environment:
+      <<: *env
+      PEERS: http://wien:8080=${WIEN_PUBKEY:-},http://linz:8080=${LINZ_PUBKEY:-}
+    ports: ["127.0.0.1:8083:8080"]
+    volumes: ["graz:/data"]
+
+volumes:
+  wien:
+  linz:
+  graz:

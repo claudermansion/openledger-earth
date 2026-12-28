@@ -21,6 +21,11 @@ impl IssuerRegistry {
         self.keys.insert(key.to_bytes());
     }
 
+    /// Withdraws the admission of `key`.
+    pub fn revoke(&mut self, key: &VerifyingKey) {
+        self.keys.remove(&key.to_bytes());
+    }
+
     /// Whether the hex encoded public key belongs to an admitted issuer.
     #[must_use]
     pub fn is_trusted(&self, pubkey_hex: &str) -> bool {

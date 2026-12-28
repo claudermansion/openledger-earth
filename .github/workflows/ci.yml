@@ -32,3 +32,12 @@ jobs:
           kani-version: "0.69.0"
           working-directory: backend
           args: -p ledger-kernel
+
+  docker:
+    name: three node network
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./deploy/smoke.sh
+      - if: failure()
+        run: docker compose logs

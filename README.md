@@ -135,6 +135,28 @@ PEERS=http://127.0.0.1:8081=<pubkey-a> BIND_ADDR=127.0.0.1:8082 DATABASE_PATH=b.
 - Weichen zwei Ketten voneinander ab, bleibt jede unverändert; das Server-Log
   meldet den Konflikt.
 
+### Testnetz mit drei Nodes (Docker)
+
+```bash
+./deploy/init.sh
+```
+
+```bash
+docker compose up -d --wait
+```
+
+Wien, Linz und Graz laufen auf den Ports 8081, 8082 und 8083, nur auf localhost.
+`init.sh` baut das Image, erzeugt je Node einen Schlüssel in dessen Volume und
+schreibt die öffentlichen Schlüssel nach `.env`. Eigene Aussteller kommen als
+`TRUSTED_ISSUERS=<pubkey>` in dieselbe Datei, danach erneut
+`docker compose up -d --wait`.
+
+Im Image ist der öffentliche Demo-Schlüssel abgeschaltet (`DEMO_ISSUER=off`): Die
+Demo-Chargen sind vorhanden, neue Events damit werden abgelehnt. Die API hat keine
+Anmeldung, auch `reset` nicht; die Ports deshalb nicht ins Netz freigeben.
+
+Neu beginnen (löscht Daten und Schlüssel): `docker compose down -v && rm .env`
+
 ## Tests und Lints
 
 ```bash
@@ -244,8 +266,8 @@ Vor einem produktiven Einsatz zu schliessen:
   Konflikte werden nicht aufgelöst, `reset` eines Nodes wird nicht weitergegeben,
   und ein Peer mit Alarm hält die Charge danach erneut an. Jeder Abruf überträgt
   den gesamten Stand (Obergrenze 10 MB).
-- **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode und ist immer zugelassen.
-  Wer den Server erreicht, kann damit Events anhängen oder Chargen anhalten.
+- **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode und ist ausserhalb von
+  Docker zugelassen. Sobald andere den Server erreichen, `DEMO_ISSUER=off` setzen.
 - **Statisches `/health`.** Die Werte bleiben auch bei angehaltenem Batch gleich.
 - **Keine Authentifizierung.** Jeder mit Zugriff kann `reset` aufrufen; durch CORS
   `permissive` auch jede im lokalen Browser geöffnete Webseite.

@@ -43,7 +43,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| DEFAULT_ADDR.to_owned());
     let database = std::env::var("DATABASE_PATH").unwrap_or_else(|_| DEFAULT_DATABASE.to_owned());
     let mut ledger = LedgerState::open(&database)?;
-    // Comma separated hex public keys of issuers besides the demo key.
+    // The demo key is public: switch it off wherever others can reach the API.
+    match std::env::var("DEMO_ISSUER").as_deref() {
+        Ok("off") => ledger.revoke_demo_issuer(),
+        Ok("on") | Err(_) => {}
+        Ok(other) => return Err(format!("DEMO_ISSUER muss on oder off sein: {other}").into()),
+    }
+    // Comma separated hex public keys of admitted issuers.
     let trusted = std::env::var("TRUSTED_ISSUERS").unwrap_or_default();
     for pubkey in trusted
         .split(',')

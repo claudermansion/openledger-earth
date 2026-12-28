@@ -109,6 +109,12 @@ impl LedgerState {
         Ok(())
     }
 
+    /// Refuses further events signed with the public demo key, until the state
+    /// is dropped. Seeding and stored events are not affected.
+    pub fn revoke_demo_issuer(&mut self) {
+        self.issuers.revoke(&self.key.verifying_key());
+    }
+
     /// Replaces the built-in plausibility rules for all further events.
     pub fn set_guardian_rules(&mut self, toml: &str) -> Result<(), StateError> {
         self.guardian = parse_guardian(toml)?;
@@ -213,6 +219,9 @@ impl LedgerState {
     fn seed_epoch(&mut self, epoch: i64) -> Result<(), StateError> {
         let mut batches = demo::batches();
         let mut logs = Vec::new();
+        // The demo data needs its own key, also where that key is revoked.
+        let admitted = self.issuers.clone();
+        self.issuers.trust(&self.key.verifying_key());
         for (index, mut draft) in demo::drafts(&batches) {
             batches[index]
                 .head_hash()
@@ -221,6 +230,7 @@ impl LedgerState {
             logs.push(outcome.log);
             batches[index] = outcome.batch;
         }
+        self.issuers = admitted;
         let events = batches.iter().flat_map(|batch| &batch.events);
         self.store.start_epoch(epoch, events, &logs)?;
         self.batches = batches;
@@ -567,6 +577,19 @@ pub(crate) mod tests {
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .unwrap();
         assert_eq!(mode, "wal");
+    }
+
+    #[test]
+    fn a_revoked_demo_key_is_refused_but_still_seeds() {
+        let mut state = LedgerState::in_memory().unwrap();
+        state.revoke_demo_issuer();
+        state.reset().unwrap();
+        for batch in &state.batches {
+            assert_eq!(batch.status, BatchStatus::Verified);
+            assert_eq!(batch.events.len(), 4);
+        }
+        let demo = hex::encode(state.key.verifying_key().to_bytes());
+        assert!(!state.issuers.is_trusted(&demo));
     }
 
     #[test]
