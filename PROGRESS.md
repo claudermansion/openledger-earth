@@ -18,10 +18,12 @@ Stand: 2026-12-28
 - **#8 Dockerfile und docker-compose mit 3 Nodes:** 63 Tests, 5/5 Kani-Beweise.
   Die Container laufen nur in der CI (`deploy/smoke.sh`); lokal gibt es kein Docker.
   Meilenstein 3 ist damit abgeschlossen.
+- **#9 Produktpass und QR-Code (`frontend/`, React + Vite):** 63 Rust-Tests, 4
+  Frontend-Tests, `npm run build` grün, im Browser gegen den Server geprüft.
 - #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
-1. #9 QR-Code und öffentlicher Produktpass (React, `frontend/`)
+1. #10 Stapelimport von CSV/JSON
 
 ## Architektur-Entscheidungen
 - Persistenz nur in `node-p2p`; `ledger-kernel` bleibt ohne I/O.
@@ -53,6 +55,11 @@ Stand: 2026-12-28
 - Im Container-Image ist der Demo-Schlüssel abgeschaltet (`DEMO_ISSUER=off`); die
   Demo-Daten werden trotzdem damit erzeugt. Node-Schlüssel liegen je in einem Volume,
   nur die öffentlichen in `.env`. Ports nur auf localhost.
+- `frontend/src/verify.ts` bildet `digest` aus `ledger-kernel/src/event.rs` nach.
+  Wer den Hash ändert, muss beide Stellen und die Testvektoren in
+  `frontend/src/testdata/` anpassen.
+- Der QR-Code trägt Schrittzahl und Ketten-Hash. Das Frontend liest nur
+  `/api/v1/batches` über den Vite-Proxy.
 
 ## Offen / bekannt
 - Sync: keine Konfliktauflösung (nur Server-Log), voller Stand je Abruf (10 MB),
@@ -68,7 +75,8 @@ Stand: 2026-12-28
   Angabe je Branche gibt es nicht.
 - Die Grenzwerte in `rules.toml` sind Beispielwerte ohne Quelle.
 - Repo heisst `openledger-earth` (vorhanden), nicht `openledger-core`.
-- `npm run build` entfällt, bis `frontend/` existiert (#9).
+- Das Frontend läuft nur mit dem Vite-Server; kein Webserver im Container.
+- Regel 1 (Zero-Bloat): #9 hat keine Komplexität abgebaut.
 - Abgeschnittene Ketten oder gelöschte Alarme erkennt das Laden nicht.
 - Ausserhalb von Docker ist der Demo-Schlüssel zugelassen, bis `DEMO_ISSUER=off`
   gesetzt ist.
