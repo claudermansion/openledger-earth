@@ -1,0 +1,21 @@
+{
+  "batch_id": "AT-TIMBER-2026-01",
+  "step_index": 4,
+  "step_name": "Prüfschritt – Maß",
+  "location": "Zürich",
+  "previous_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "event_hash": "bdf6a5aad9740f3b1e4dd81be2aa67a64dbef3d422a22673c515c5b3f5e4b3fc",
+  "timestamp_utc": 1773000000,
+  "co2_emissions_kg": 5,
+  "true_cost_cents": 500,
+  "sensor_source": "METER:T-1",
+  "mass_kg": 1000,
+  "distance_km": 12,
+  "energy_kwh": 7,
+  "commitments": {
+    "lieferant": "6b50fdf2190c68a56d75614bd187c8396299d5c4c4f8e1c9370825f9abc363fe",
+    "preis": "832021ea3e4acd36b449ed41a4f6cb54486890b73fea25e478d34b86ce55e532"
+  },
+  "issuer_pubkey": "40e6957481a0bc4c8193b5efa8e7f06f1effd3fe2646af2f735e62e0ee4ead7a",
+  "signature": "efa5e8b9e6f1569bcba6b144a9f0e33d9587f17fa040563ba30b4c001831a9274475a431d44a43f2f4d5ac4f385dfff53940595ccdcbec2b2826f60ed7036609"
+}

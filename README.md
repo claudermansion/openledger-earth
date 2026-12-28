@@ -159,6 +159,32 @@ Nach Code-Änderungen neu bauen: `docker compose build wien`
 
 Neu beginnen (löscht Daten und Schlüssel): `docker compose down -v && rm .env`
 
+## Produktpass (Frontend)
+
+Bei laufendem Server, mit Node ab Version 24:
+
+```bash
+npm --prefix frontend install
+```
+
+```bash
+npm --prefix frontend run dev
+```
+
+Unter http://localhost:5173 stehen die Chargen. Jeder Produktpass lädt sich alle
+fünf Sekunden neu und rechnet Hashes, Verkettung und Ed25519-Signaturen im Browser
+nach. Der QR-Code enthält den Link zum Pass samt letztem Ketten-Hash: Wird die
+Historie später ersetzt oder gekürzt, zeigt der Pass das an.
+
+`API_URL` wählt den Node (Standard `http://127.0.0.1:8080`, im Testnetz z. B.
+Port 8081). `VITE_PUBLIC_URL` setzt die Adresse im QR-Code; ohne sie zeigt der
+Code auf `localhost` und ist mit dem Handy nicht erreichbar.
+
+Grenzen: Ob ein Aussteller zugelassen ist, prüft der Browser nicht. Die Prüfung
+braucht HTTPS oder localhost. Wer den Server kontrolliert, kontrolliert auch die
+ausgelieferte Seite. Für einen Betrieb im Netz fehlt ein Webserver, der nur die
+lesenden Endpunkte durchreicht.
+
 ## Tests und Lints
 
 ```bash
