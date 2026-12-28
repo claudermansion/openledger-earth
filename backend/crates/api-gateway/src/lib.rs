@@ -1,12 +1,15 @@
 //! REST API over the shared ledger state.
 #![forbid(unsafe_code)]
 
+mod guard;
+
 use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ai_guardian::GuardianLogEntry;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -14,7 +17,11 @@ use ed25519_dalek::SigningKey;
 use ledger_kernel::{SupplyChainBatch, SupplyChainEvent};
 use node_p2p::{SharedLedger, Snapshot, StateError, SyncReport};
 use serde::Serialize;
-use tower_http::cors::CorsLayer;
+
+pub use guard::rate_limited;
+
+/// Most events one import may carry: each is persisted under the ledger lock.
+const MAX_IMPORT_EVENTS: usize = 1_000;
 
 /// Another node whose snapshots are taken over.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,7 +99,7 @@ pub fn router(ledger: SharedLedger, node_key: Option<SigningKey>) -> Router {
         .route("/api/v1/events/import", post(import_events))
         .route("/api/v1/guardian/logs", get(guardian_logs))
         .route("/api/v1/reset", post(reset))
-        .layer(CorsLayer::permissive())
+        .layer(middleware::from_fn(guard::refuse_browser_writes))
         .with_state(ledger)
 }
 
@@ -184,14 +191,19 @@ fn parse_events(headers: &HeaderMap, body: &str) -> Result<Vec<SupplyChainEvent>
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.starts_with("text/csv"));
-    if csv {
+    let parsed = if csv {
         csv::Reader::from_reader(body.as_bytes())
             .deserialize()
             .collect::<Result<_, _>>()
             .map_err(|error| error.to_string())
     } else {
         serde_json::from_str(body).map_err(|error| error.to_string())
+    };
+    let events: Vec<SupplyChainEvent> = parsed?;
+    if events.len() > MAX_IMPORT_EVENTS {
+        return Err(format!("Höchstens {MAX_IMPORT_EVENTS} Events je Import"));
     }
+    Ok(events)
 }
 
 /// Submits events in file order and stops at the first one that is refused.
@@ -250,6 +262,7 @@ impl ApiError {
     /// Status code and the message that may be told to the caller.
     fn parts(&self) -> (StatusCode, String) {
         let status = match self.0 {
+            StateError::Invalid(_) => StatusCode::BAD_REQUEST,
             StateError::BatchNotFound(_) => StatusCode::NOT_FOUND,
             StateError::BatchAlreadyHalted(_) | StateError::Stale(_) => StatusCode::CONFLICT,
             StateError::Unauthorized(_) => StatusCode::FORBIDDEN,

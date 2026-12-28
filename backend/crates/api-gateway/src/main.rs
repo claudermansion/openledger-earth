@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use std::error::Error;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use api_gateway::Peer;
@@ -12,6 +13,8 @@ use tokio::net::TcpListener;
 const DEFAULT_ADDR: &str = "127.0.0.1:8080";
 const DEFAULT_DATABASE: &str = "openledger.db";
 const DEFAULT_SYNC_INTERVAL_SECS: u64 = 10;
+/// Requests per client in ten seconds.
+const DEFAULT_RATE_LIMIT: u32 = 200;
 
 /// Reads a key file as written by `openledger keygen`.
 fn node_key(path: &str) -> Result<SigningKey, Box<dyn Error>> {
@@ -79,6 +82,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if interval == 0 {
         return Err("SYNC_INTERVAL_SECS muss grösser als 0 sein".into());
     }
+    let rate_limit = match std::env::var("RATE_LIMIT") {
+        Ok(value) => value.parse()?,
+        Err(_) => DEFAULT_RATE_LIMIT,
+    };
     let ledger = ledger.into_shared();
     if !peers.is_empty() {
         tokio::spawn(sync_loop(
@@ -90,12 +97,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let listener = TcpListener::bind(&addr).await?;
     tracing::info!("OpenLedger Earth API auf http://{}", listener.local_addr()?);
 
-    axum::serve(listener, api_gateway::router(ledger, key))
-        .with_graceful_shutdown(async {
-            if let Err(error) = tokio::signal::ctrl_c().await {
-                tracing::error!(%error, "Ctrl-C-Handler nicht verfügbar");
-            }
-        })
-        .await?;
+    let app = api_gateway::rate_limited(api_gateway::router(ledger, key), rate_limit);
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            tracing::error!(%error, "Ctrl-C-Handler nicht verfügbar");
+        }
+    })
+    .await?;
     Ok(())
 }

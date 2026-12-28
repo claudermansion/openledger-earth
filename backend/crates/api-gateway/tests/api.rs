@@ -91,15 +91,59 @@ async fn unknown_batch_is_404() {
     }
 }
 
+/// No CORS headers, and no write a web page could trigger in a local browser.
 #[tokio::test]
-async fn cors_is_open_for_local_frontends() {
-    let request = Request::builder()
-        .uri("/health")
-        .header(header::ORIGIN, "http://localhost:5173")
-        .body(Body::empty())
+async fn web_pages_can_neither_read_nor_write() {
+    let app = app();
+    let from_page = |method, uri: &str| {
+        Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::ORIGIN, "https://example.org")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let response = app
+        .clone()
+        .oneshot(from_page(Method::GET, "/health"))
+        .await
         .unwrap();
-    let response = app().oneshot(request).await.unwrap();
-    assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+    assert!(
+        !response
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+    );
+    let response = app
+        .oneshot(from_page(Method::POST, "/api/v1/reset"))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn too_many_requests_are_429() {
+    let app = api_gateway::rate_limited(app(), 2);
+    for expected in [
+        StatusCode::OK,
+        StatusCode::OK,
+        StatusCode::TOO_MANY_REQUESTS,
+    ] {
+        let (status, _) = call(&app, Method::GET, "/health").await;
+        assert_eq!(status, expected);
+    }
+}
+
+#[tokio::test]
+async fn oversized_input_is_400() {
+    let (app, events) = import_fixture();
+    let mut long = serde_json::to_value(&events[0]).unwrap();
+    long["location"] = json!("x".repeat(201));
+    assert_eq!(post_event(&app, &long).await, StatusCode::BAD_REQUEST);
+
+    let many = serde_json::to_string(&vec![events[0].clone(); 1_001]).unwrap();
+    let (status, report) = import(&app, "application/json", many).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(report["imported"], 0);
 }
 
 async fn post_event(app: &Router, event: &Value) -> StatusCode {

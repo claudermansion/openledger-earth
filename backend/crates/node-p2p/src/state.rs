@@ -24,6 +24,8 @@ pub type SharedLedger = Arc<RwLock<LedgerState>>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum StateError {
+    #[error("Event ungültig: {0}")]
+    Invalid(VerificationError),
     #[error("Charge {0} nicht gefunden")]
     BatchNotFound(String),
     #[error("Charge {0} ist bereits angehalten")]
@@ -130,6 +132,8 @@ impl LedgerState {
         &mut self,
         event: SupplyChainEvent,
     ) -> Result<SupplyChainBatch, StateError> {
+        // First, so that oversized input is neither hashed nor echoed back.
+        event.check_limits().map_err(StateError::Invalid)?;
         let index = self.index_of(&event.batch_id)?;
         let batch = &self.batches[index];
         if batch.status != BatchStatus::Verified {
@@ -682,6 +686,34 @@ pub(crate) mod tests {
             .unwrap();
         let event = heavy(&relaxed);
         assert_eq!(relaxed.submit_event(event).unwrap().events.len(), 5);
+    }
+
+    #[test]
+    fn oversized_events_are_refused_without_effect() {
+        let mut state = state();
+        state.admit_issuer(&pubkey(9)).unwrap();
+        let too_long = "x".repeat(ledger_kernel::MAX_TEXT_BYTES + 1);
+        for change in [
+            |d: &mut EventDraft, long: &str| d.step_name = long.into(),
+            |d: &mut EventDraft, long: &str| d.batch_id = long.into(),
+            |d: &mut EventDraft, _: &str| d.location = "Graz\nWien".into(),
+            |d: &mut EventDraft, _: &str| d.true_cost_cents = ledger_kernel::MAX_VALUE + 1,
+            |d: &mut EventDraft, _: &str| {
+                d.commitments = (0..=ledger_kernel::MAX_COMMITMENTS)
+                    .map(|i| (i.to_string(), String::new()))
+                    .collect();
+            },
+        ] {
+            let mut draft = next_draft(&state, 1_000);
+            change(&mut draft, &too_long);
+            let event = draft.sign(&SigningKey::from_bytes(&[9; 32]));
+            assert!(matches!(
+                state.submit_event(event),
+                Err(StateError::Invalid(VerificationError::OutOfLimits { .. }))
+            ));
+        }
+        assert_eq!(state.batches(), self::state().batches());
+        assert_eq!(state.logs_newest_first().len(), 8);
     }
 
     #[test]

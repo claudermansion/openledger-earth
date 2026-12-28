@@ -28,6 +28,8 @@ pub enum VerificationError {
     },
     #[error("Offenlegung passt zu keinem Commitment des Events")]
     CommitmentMismatch,
+    #[error("Feld {field} ist zu lang, zu gross oder enthält Steuerzeichen")]
+    OutOfLimits { field: &'static str },
     #[error("Arithmetischer Überlauf bei der Kosten- oder Emissionsberechnung")]
     ArithmeticOverflow,
 }
