@@ -158,7 +158,7 @@
             }
           },
           "403": {
-            "description": "`Origin`-Header gesetzt (Schreibzugriff aus einer Webseite)."
+            "description": "Demo-Schlüssel abgeschaltet (`Error`), oder `Origin`-Header gesetzt (ohne Body)."
           },
           "404": {
             "description": "Unbekannt.",
@@ -494,7 +494,7 @@
             "description": "Zurückgesetzt."
           },
           "403": {
-            "description": "`Origin`-Header gesetzt (Schreibzugriff aus einer Webseite)."
+            "description": "Demo-Schlüssel abgeschaltet (`Error`), oder `Origin`-Header gesetzt (ohne Body)."
           },
           "421": {
             "description": "`Host` ist ein unbekannter DNS-Name (`ALLOWED_HOSTS`)."

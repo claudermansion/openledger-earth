@@ -129,6 +129,11 @@ impl LedgerState {
             if self.batches[index].status != BatchStatus::Verified {
                 break;
             }
+            // An event must not reach another batch than the one it came with.
+            if event.batch_id != remote.id || event.check_content().is_err() {
+                report.refused.push(remote.id.clone());
+                break;
+            }
             match self.admit_event(event) {
                 Ok(_) => report.added = report.added.saturating_add(1),
                 Err(StateError::Rejected(_)) => report.halted.push(remote.id.clone()),
@@ -288,6 +293,25 @@ mod tests {
             commitments: event.commitments,
         }
         .sign(&SigningKey::from_bytes(&[seed; 32]))
+    }
+
+    #[test]
+    fn disguised_or_misfiled_events_are_refused() {
+        let mut peer = state();
+        peer.admit_issuer(&pubkey(9)).unwrap();
+        let mut disguised = next_event(&peer, 9, 1_000);
+        disguised.location = "Graz\u{202e}".into();
+        let misfiled = next_event(&peer, 9, 1_000);
+        for (batch, event) in [(0, resign(disguised, 9)), (1, misfiled)] {
+            let mut snapshot = state().snapshot(&node_key()).unwrap();
+            snapshot.batches[batch].events.push(event);
+            let snapshot = Snapshot::sign(snapshot.batches, &node_key()).unwrap();
+            let mut local = state();
+            local.admit_issuer(&pubkey(9)).unwrap();
+            let report = local.apply_snapshot(snapshot, &node(), 0).unwrap();
+            assert_eq!(report.refused.len(), 1);
+            assert_eq!(local.batches(), state().batches());
+        }
     }
 
     #[test]

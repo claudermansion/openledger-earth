@@ -104,6 +104,8 @@ PEERS=http://127.0.0.1:8081=<pubkey-a> BIND_ADDR=127.0.0.1:8082 DATABASE_PATH=b.
 - Neue Events werden geprüft wie eingereichte. `TRUSTED_ISSUERS` muss deshalb auf
   allen Nodes gleich sein.
 - Hat ein zugelassener Peer eine Charge angehalten, hält auch dieser Node sie an.
+  `reset` wirkt deshalb nur, wenn er auf allen Nodes ausgeführt wird, bevor sie
+  wieder synchronisieren.
 - Weichen zwei Ketten voneinander ab, bleibt jede unverändert; das Server-Log
   meldet den Konflikt.
 
@@ -124,8 +126,9 @@ schreibt die öffentlichen Schlüssel nach `.env`. Eigene Aussteller kommen als
 `docker compose up -d --wait`.
 
 Im Image ist der öffentliche Demo-Schlüssel abgeschaltet (`DEMO_ISSUER=off`): Die
-Demo-Chargen sind vorhanden, neue Events damit werden abgelehnt. Die API hat keine
-Anmeldung, auch `reset` nicht; die Ports deshalb nicht ins Netz freigeben.
+Demo-Chargen sind vorhanden, neue Events damit werden abgelehnt, auch `reset` und
+`simulate-anomaly` (`403`). Die API hat keine Anmeldung; die Ports deshalb nicht ins
+Netz freigeben.
 
 Nach Code-Änderungen neu bauen: `docker compose build wien`
 
@@ -182,7 +185,8 @@ lesenden Endpunkte durchreicht.
   `step_name`, `location`, `sensor_source` höchstens 200 Byte, keine Steuerzeichen,
   höchstens 16 Commitments, Zahlen höchstens 10^12, auch keine Richtungs- oder
   Zeilenumbruchzeichen. Sonst `400` ohne Wirkung.
-  Gespeicherte Ketten werden beim Laden und beim Sync nicht daran gemessen.
+  Gespeicherte Ketten werden beim Laden nicht daran gemessen; beim Sync gelten nur
+  die Zeichen- und Zahlengrenzen, nicht die Längen.
 - **Rate-Limit:** 200 Anfragen je Client-Adresse in 10 Sekunden (`RATE_LIMIT`, `0`
   schaltet ab), darüber `429`. Hinter einem Proxy teilen sich alle eine Adresse.
 - **Host-Prüfung:** Gegen DNS-Rebinding muss `Host` eine IP-Adresse, ein Name ohne
@@ -265,7 +269,8 @@ Vor einem produktiven Einsatz zu schliessen:
 - **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode und ist ausserhalb von
   Docker zugelassen. Sobald andere den Server erreichen, `DEMO_ISSUER=off` setzen.
 - **Statisches `/health`.** Die Werte bleiben auch bei angehaltenem Batch gleich.
-- **Keine Authentifizierung.** Jeder mit Netzzugriff kann `reset` aufrufen.
+- **Keine Authentifizierung.** Solange der Demo-Schlüssel zugelassen ist, kann
+  jeder mit Netzzugriff `reset` und `simulate-anomaly` aufrufen.
 - **Kein Schutz gegen Dateizugriff.** Wer die Datenbank schreiben kann, kann die
   Trigger entfernen. Veränderte Events werden beim Start erkannt, abgeschnittene
   Ketten oder gelöschte Alarme nicht.

@@ -36,6 +36,14 @@ test('a changed value, signature or total is reported', async () => {
   assert.deepEqual(await verifyChain(totals), ['Summen passen nicht zu den Schritten']);
 });
 
+test('malformed data is a failed check, not an exception', async () => {
+  const forged = batch();
+  forged.events[0].signature = 'zz';
+  const problems = await verifyChain(forged);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /^Schritt 1: nicht prüfbar/);
+});
+
 test('a broken link is no route instead of an exception', () => {
   assert.equal(parseRoute('#/pass/%E0%A4%A'), undefined);
 });

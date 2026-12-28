@@ -146,6 +146,33 @@ async fn a_foreign_host_name_is_refused() {
 }
 
 #[tokio::test]
+async fn demo_functions_are_off_without_the_demo_key() {
+    let mut ledger = LedgerState::in_memory().unwrap();
+    ledger.revoke_demo_issuer();
+    let app = api_gateway::router(ledger.into_shared(), None);
+    let (_, before) = call(&app, Method::GET, "/api/v1/batches").await;
+    for uri in [
+        "/api/v1/batches/AT-TIMBER-2026-01/simulate-anomaly",
+        "/api/v1/reset",
+    ] {
+        let (status, _) = call(&app, Method::POST, uri).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+    }
+    let (_, after) = call(&app, Method::GET, "/api/v1/batches").await;
+    assert_eq!(after, before);
+}
+
+#[test]
+fn peer_keys_are_compared_in_lowercase() {
+    let peer = Peer::parse(&format!("http://a:1={}", "AB".repeat(32))).unwrap();
+    assert_eq!(peer.pubkey, "ab".repeat(32));
+    assert_eq!(
+        Peer::parse(&format!("http://a:1={}", "zz".repeat(32))),
+        None
+    );
+}
+
+#[tokio::test]
 async fn one_oversized_row_imports_nothing() {
     let (app, mut events) = import_fixture();
     events[1].location = "x".repeat(201);
