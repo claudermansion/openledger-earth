@@ -1,5 +1,11 @@
 # Changelog
 
+## Unveröffentlicht
+
+- **Bruch:** `reset` und `simulate-anomaly` brauchen `ADMIN_TOKEN` und
+  `Authorization: Bearer`, sonst `404` bzw. `401`.
+- Die Sperre über den Demo-Schlüssel und der `Origin`-Filter sind dadurch entfallen.
+
 ## 1.0.0
 
 Erste Version. Gedacht für lokale Tests: keine Anmeldung, kein TLS.

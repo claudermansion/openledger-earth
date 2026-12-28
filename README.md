@@ -105,7 +105,7 @@ PEERS=http://127.0.0.1:8081=<pubkey-a> BIND_ADDR=127.0.0.1:8082 DATABASE_PATH=b.
   allen Nodes gleich sein.
 - Hat ein zugelassener Peer eine Charge angehalten, hält auch dieser Node sie an.
   Ein `reset` allein hebt das nicht auf, der nächste Abruf bringt den Halt zurück:
-  alle Nodes ohne `PEERS` neu starten und zurücksetzen (braucht den Demo-Schlüssel)
+  alle Nodes ohne `PEERS` neu starten und zurücksetzen (braucht `ADMIN_TOKEN`)
   oder ihre Datenbanken löschen (im Testnetz `docker compose down -v`).
 - Weichen zwei Ketten voneinander ab, bleibt jede unverändert; das Server-Log
   meldet den Konflikt.
@@ -127,9 +127,9 @@ schreibt die öffentlichen Schlüssel nach `.env`. Eigene Aussteller kommen als
 `docker compose up -d --wait`.
 
 Im Image ist der öffentliche Demo-Schlüssel abgeschaltet (`DEMO_ISSUER=off`): Die
-Demo-Chargen sind vorhanden, neue Events damit werden abgelehnt, auch `reset` und
-`simulate-anomaly` (`403`). Die API hat keine Anmeldung; die Ports deshalb nicht ins
-Netz freigeben.
+Demo-Chargen sind vorhanden, neue Events damit werden abgelehnt. `reset` und
+`simulate-anomaly` gibt es erst mit `ADMIN_TOKEN` in `.env`. Lesen ist ohne
+Anmeldung möglich und es gibt kein TLS; die Ports deshalb nicht ins Netz freigeben.
 
 Nach Code-Änderungen neu bauen: `docker compose build wien`
 
@@ -193,11 +193,12 @@ lesenden Endpunkte durchreicht.
   schaltet ab), darüber `429`. Hinter einem Proxy teilen sich alle eine Adresse.
 - **Host-Prüfung:** Gegen DNS-Rebinding muss `Host` eine IP-Adresse, ein Name ohne
   Punkt oder in `ALLOWED_HOSTS` (kommagetrennt) eingetragen sein, sonst `421`.
-- **Keine Schreibzugriffe aus Webseiten:** Die API setzt keine CORS-Header und lehnt
-  `POST` mit `Origin`-Header mit `403` ab.
+- **Admin-Token:** `reset` und `simulate-anomaly` existieren nur mit `ADMIN_TOKEN`
+  und verlangen `Authorization: Bearer`. Events weisen sich durch ihre Signatur aus.
+- **Keine CORS-Header:** Fremde Webseiten können weder lesen noch das Token senden.
 - **Abhängigkeiten:** Die CI führt `cargo audit` und `npm audit` aus.
 
-Das ersetzt keine Anmeldung (#14).
+Lesende Zugriffe sind offen.
 
 ## Tests und Lints
 
@@ -217,8 +218,16 @@ Vollständig in [docs/openapi.json](docs/openapi.json) (OpenAPI 3.1), Aufbau und
 Entscheidungen in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Demo-Chargen:
 `AT-TIMBER-2026-01`, `AT-STEEL-2026-02`.
 
+`reset` und `simulate-anomaly` sind standardmässig abgeschaltet. Mit einem Token
+(mindestens 16 Zeichen) starten und es mitschicken:
+
 ```bash
-curl -X POST http://127.0.0.1:8080/api/v1/batches/AT-STEEL-2026-02/simulate-anomaly
+export ADMIN_TOKEN=$(openssl rand -hex 16)
+cargo run -p api-gateway
+```
+
+```bash
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:8080/api/v1/batches/AT-STEEL-2026-02/simulate-anomaly
 ```
 
 ## Verifikationsregeln
@@ -271,8 +280,8 @@ Vor einem produktiven Einsatz zu schliessen:
 - **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode und ist ausserhalb von
   Docker zugelassen. Sobald andere den Server erreichen, `DEMO_ISSUER=off` setzen.
 - **Statisches `/health`.** Die Werte bleiben auch bei angehaltenem Batch gleich.
-- **Keine Authentifizierung.** Solange der Demo-Schlüssel zugelassen ist, kann
-  jeder mit Netzzugriff `reset` und `simulate-anomaly` aufrufen.
+- **Lesen ohne Anmeldung.** Jeder mit Netzzugriff sieht Chargen und Log. Das Token
+  geht ohne TLS im Klartext über die Leitung.
 - **Kein Schutz gegen Dateizugriff.** Wer die Datenbank schreiben kann, kann die
   Trigger entfernen. Veränderte Events werden beim Start erkannt, abgeschnittene
   Ketten oder gelöschte Alarme nicht.

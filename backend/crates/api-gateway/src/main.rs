@@ -9,7 +9,7 @@ use ed25519_dalek::SigningKey;
 use node_p2p::{LedgerState, SharedLedger, SyncReport};
 use tokio::net::TcpListener;
 
-/// Loopback only by default: the API has no authentication.
+/// Loopback only by default: there is no TLS.
 const DEFAULT_ADDR: &str = "127.0.0.1:8080";
 const DEFAULT_DATABASE: &str = "openledger.db";
 const DEFAULT_SYNC_INTERVAL_SECS: u64 = 10;
@@ -94,6 +94,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .filter(|host| !host.is_empty())
         .map(str::to_owned)
         .collect();
+    // Switches on `reset` and `simulate-anomaly`.
+    let admin_token = std::env::var("ADMIN_TOKEN")
+        .ok()
+        .filter(|token| !token.is_empty());
+    if admin_token
+        .as_ref()
+        .is_some_and(|token| token.len() < api_gateway::MIN_ADMIN_TOKEN_CHARS)
+    {
+        return Err(format!(
+            "ADMIN_TOKEN braucht mindestens {} Zeichen",
+            api_gateway::MIN_ADMIN_TOKEN_CHARS
+        )
+        .into());
+    }
     let ledger = ledger.into_shared();
     if !peers.is_empty() {
         tokio::spawn(sync_loop(
@@ -105,7 +119,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let listener = TcpListener::bind(&addr).await?;
     tracing::info!("OpenLedger Earth API auf http://{}", listener.local_addr()?);
 
-    let app = api_gateway::protected(api_gateway::router(ledger, key), rate_limit, allowed_hosts);
+    let app = api_gateway::protected(
+        api_gateway::router(ledger, key, admin_token),
+        rate_limit,
+        allowed_hosts,
+    );
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),

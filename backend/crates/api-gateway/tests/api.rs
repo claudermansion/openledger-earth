@@ -14,10 +14,13 @@ use node_p2p::LedgerState;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+const TOKEN: &str = "test-token-0123456789";
+
 async fn call(app: &Router, method: Method, uri: &str) -> (StatusCode, Value) {
     let request = Request::builder()
         .method(method)
         .uri(uri)
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
         .body(Body::empty())
         .unwrap();
     let response = app.clone().oneshot(request).await.unwrap();
@@ -32,7 +35,11 @@ async fn call(app: &Router, method: Method, uri: &str) -> (StatusCode, Value) {
 }
 
 fn app() -> Router {
-    api_gateway::router(LedgerState::in_memory().unwrap().into_shared(), None)
+    api_gateway::router(
+        LedgerState::in_memory().unwrap().into_shared(),
+        None,
+        Some(TOKEN.to_owned()),
+    )
 }
 
 #[tokio::test]
@@ -91,33 +98,65 @@ async fn unknown_batch_is_404() {
     }
 }
 
-/// No CORS headers, and no write a web page could trigger in a local browser.
 #[tokio::test]
-async fn web_pages_can_neither_read_nor_write() {
-    let app = app();
-    let from_page = |method, uri: &str| {
-        Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::ORIGIN, "https://example.org")
-            .body(Body::empty())
-            .unwrap()
-    };
-    let response = app
-        .clone()
-        .oneshot(from_page(Method::GET, "/health"))
-        .await
+async fn web_pages_cannot_read() {
+    let request = Request::builder()
+        .uri("/health")
+        .header(header::ORIGIN, "https://example.org")
+        .body(Body::empty())
         .unwrap();
+    let response = app().oneshot(request).await.unwrap();
     assert!(
         !response
             .headers()
             .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
     );
-    let response = app
-        .oneshot(from_page(Method::POST, "/api/v1/reset"))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+const ADMIN_URIS: [&str; 2] = [
+    "/api/v1/batches/AT-TIMBER-2026-01/simulate-anomaly",
+    "/api/v1/reset",
+];
+
+async fn post_with(app: &Router, uri: &str, authorization: Option<&str>) -> StatusCode {
+    let mut request = Request::builder().method(Method::POST).uri(uri);
+    if let Some(value) = authorization {
+        request = request.header(header::AUTHORIZATION, value);
+    }
+    let request = request.body(Body::empty()).unwrap();
+    app.clone().oneshot(request).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn admin_routes_need_the_token() {
+    let app = app();
+    let (_, before) = call(&app, Method::GET, "/api/v1/batches").await;
+    let wrong = [
+        None,
+        Some("Bearer"),
+        Some("Bearer wrong-token-0123456789"),
+        Some("Bearer test-token-012345678"),
+        Some(TOKEN),
+    ];
+    for uri in ADMIN_URIS {
+        for authorization in wrong {
+            let status = post_with(&app, uri, authorization).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri} {authorization:?}");
+        }
+    }
+    let (_, after) = call(&app, Method::GET, "/api/v1/batches").await;
+    assert_eq!(after, before);
+}
+
+#[tokio::test]
+async fn without_a_token_there_are_no_admin_routes() {
+    let ledger = LedgerState::in_memory().unwrap().into_shared();
+    let app = api_gateway::router(ledger, None, None);
+    let bearer = format!("Bearer {TOKEN}");
+    for uri in ADMIN_URIS {
+        let status = post_with(&app, uri, Some(&bearer)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+    }
 }
 
 #[tokio::test]
@@ -143,23 +182,6 @@ async fn a_foreign_host_name_is_refused() {
     let app = api_gateway::protected(app(), 0, Vec::new());
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::MISDIRECTED_REQUEST);
-}
-
-#[tokio::test]
-async fn demo_functions_are_off_without_the_demo_key() {
-    let mut ledger = LedgerState::in_memory().unwrap();
-    ledger.revoke_demo_issuer();
-    let app = api_gateway::router(ledger.into_shared(), None);
-    let (_, before) = call(&app, Method::GET, "/api/v1/batches").await;
-    for uri in [
-        "/api/v1/batches/AT-TIMBER-2026-01/simulate-anomaly",
-        "/api/v1/reset",
-    ] {
-        let (status, _) = call(&app, Method::POST, uri).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
-    }
-    let (_, after) = call(&app, Method::GET, "/api/v1/batches").await;
-    assert_eq!(after, before);
 }
 
 #[test]
@@ -239,7 +261,7 @@ async fn a_node_pulls_the_halt_of_its_peer() {
         .unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    let app = api_gateway::router(remote, Some(key));
+    let app = api_gateway::router(remote, Some(key), None);
     tokio::spawn(async move { axum::serve(listener, app).await });
 
     let local = LedgerState::in_memory().unwrap().into_shared();
@@ -291,7 +313,10 @@ fn import_fixture() -> (Router, Vec<SupplyChainEvent>) {
             event
         })
         .collect();
-    (api_gateway::router(ledger.into_shared(), None), events)
+    (
+        api_gateway::router(ledger.into_shared(), None, None),
+        events,
+    )
 }
 
 async fn import(app: &Router, content_type: &str, body: String) -> (StatusCode, Value) {
@@ -360,7 +385,8 @@ async fn import_takes_csv_and_a_broken_row_imports_nothing() {
 async fn documented_operations_are_routed() {
     let spec: Value = serde_json::from_str(include_str!("../../../../docs/openapi.json")).unwrap();
     let key = SigningKey::from_bytes(&[3; 32]);
-    let app = api_gateway::router(LedgerState::in_memory().unwrap().into_shared(), Some(key));
+    let ledger = LedgerState::in_memory().unwrap().into_shared();
+    let app = api_gateway::router(ledger, Some(key), Some(TOKEN.to_owned()));
     let mut operations = 0;
     for (path, item) in spec["paths"].as_object().unwrap() {
         let uri = path.replace("{id}", "AT-TIMBER-2026-01");
@@ -368,6 +394,7 @@ async fn documented_operations_are_routed() {
             let request = Request::builder()
                 .method(method)
                 .uri(&uri)
+                .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
                 .body(Body::empty())
                 .unwrap();
             let status = app.clone().oneshot(request).await.unwrap().status();

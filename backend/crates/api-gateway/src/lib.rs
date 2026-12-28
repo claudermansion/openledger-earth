@@ -4,6 +4,7 @@
 mod guard;
 
 use std::error::Error;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ai_guardian::GuardianLogEntry;
@@ -18,7 +19,7 @@ use ledger_kernel::{SupplyChainBatch, SupplyChainEvent};
 use node_p2p::{SharedLedger, Snapshot, StateError, SyncReport};
 use serde::Serialize;
 
-pub use guard::protected;
+pub use guard::{MIN_ADMIN_TOKEN_CHARS, protected};
 
 /// Most events one import may carry: each is persisted under the ledger lock.
 const MAX_IMPORT_EVENTS: usize = 1_000;
@@ -80,9 +81,27 @@ pub async fn sync_once(
     Ok(report)
 }
 
-/// Builds the application router. Without a node key no snapshot is served.
-pub fn router(ledger: SharedLedger, node_key: Option<SigningKey>) -> Router {
+/// Builds the application router. Without a node key no snapshot is served,
+/// without an admin token the administrative routes do not exist.
+pub fn router(
+    ledger: SharedLedger,
+    node_key: Option<SigningKey>,
+    admin_token: Option<String>,
+) -> Router {
     let mut router = Router::new();
+    if let Some(token) = admin_token {
+        let admin = Router::new()
+            .route(
+                "/api/v1/batches/{id}/simulate-anomaly",
+                post(simulate_anomaly),
+            )
+            .route("/api/v1/reset", post(reset))
+            .route_layer(middleware::from_fn_with_state(
+                Arc::<str>::from(token),
+                guard::require_token,
+            ));
+        router = router.merge(admin);
+    }
     if let Some(key) = node_key {
         router = router.route(
             "/api/v1/snapshot",
@@ -100,15 +119,9 @@ pub fn router(ledger: SharedLedger, node_key: Option<SigningKey>) -> Router {
         .route("/health", get(health))
         .route("/api/v1/batches", get(list_batches))
         .route("/api/v1/batches/{id}", get(get_batch))
-        .route(
-            "/api/v1/batches/{id}/simulate-anomaly",
-            post(simulate_anomaly),
-        )
         .route("/api/v1/events", post(submit_event))
         .route("/api/v1/events/import", post(import_events))
         .route("/api/v1/guardian/logs", get(guardian_logs))
-        .route("/api/v1/reset", post(reset))
-        .layer(middleware::from_fn(guard::refuse_browser_writes))
         .with_state(ledger)
 }
 
@@ -160,11 +173,8 @@ struct AnomalyReport {
 async fn simulate_anomaly(
     State(ledger): State<SharedLedger>,
     Path(id): Path<String>,
-) -> Result<Response, ApiError> {
+) -> Result<Json<AnomalyReport>, ApiError> {
     let mut ledger = ledger.write().await;
-    if !ledger.demo_enabled() {
-        return Ok(demo_disabled());
-    }
     let rejected_event = ledger.simulate_anomaly(&id, now_utc())?;
     let batch = ledger
         .batch(&id)
@@ -174,14 +184,7 @@ async fn simulate_anomaly(
     Ok(Json(AnomalyReport {
         rejected_event,
         batch,
-    })
-    .into_response())
-}
-
-/// Without the demo key, strangers must not halt or reset anything.
-fn demo_disabled() -> Response {
-    let body = serde_json::json!({ "error": "Demo-Funktionen sind abgeschaltet" });
-    (StatusCode::FORBIDDEN, Json(body)).into_response()
+    }))
 }
 
 async fn submit_event(
@@ -269,14 +272,10 @@ async fn import_events(
     (StatusCode::CREATED, Json(report)).into_response()
 }
 
-async fn reset(State(ledger): State<SharedLedger>) -> Result<Response, ApiError> {
-    let mut ledger = ledger.write().await;
-    if !ledger.demo_enabled() {
-        return Ok(demo_disabled());
-    }
-    ledger.reset()?;
+async fn reset(State(ledger): State<SharedLedger>) -> Result<StatusCode, ApiError> {
+    ledger.write().await.reset()?;
     tracing::info!("ledger reset to signed initial state");
-    Ok(StatusCode::NO_CONTENT.into_response())
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug)]

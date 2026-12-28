@@ -48,9 +48,9 @@
   prüft niemand.
 - **Peers** sind über ihren Node-Schlüssel konfiguriert. Ihre Events werden geprüft,
   ihren Halt übernimmt ein Node ungeprüft.
-- **Wer die API erreicht**, kann lesen und signierte Events einreichen; `reset` und
-  `simulate-anomaly` nur, solange der Demo-Schlüssel zugelassen ist. Es gibt keine
-  Anmeldung (#14) und kein TLS (#15).
+- **Wer die API erreicht**, kann lesen und signierte Events einreichen. `reset` und
+  `simulate-anomaly` verlangen das Admin-Token und sind ohne `ADMIN_TOKEN` nicht
+  vorhanden. Es gibt kein TLS (#15).
 
 Schnittstelle: [openapi.json](openapi.json). Beweise:
 [FORMAL_VERIFICATION.md](../backend/specs/FORMAL_VERIFICATION.md).
