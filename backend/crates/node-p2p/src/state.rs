@@ -134,6 +134,12 @@ impl LedgerState {
     ) -> Result<SupplyChainBatch, StateError> {
         // First, so that oversized input is neither hashed nor echoed back.
         event.check_limits().map_err(StateError::Invalid)?;
+        self.admit_event(event)
+    }
+
+    /// `submit_event` without the input limits, for events a peer already holds:
+    /// it may have accepted them before the limits existed.
+    fn admit_event(&mut self, event: SupplyChainEvent) -> Result<SupplyChainBatch, StateError> {
         let index = self.index_of(&event.batch_id)?;
         let batch = &self.batches[index];
         if batch.status != BatchStatus::Verified {
@@ -226,6 +232,8 @@ impl LedgerState {
         // The demo data needs its own key, also where that key is revoked.
         let admitted = self.issuers.clone();
         self.issuers.trust(&self.key.verifying_key());
+        // Nor may replaced rules halt the demo data.
+        let rules = std::mem::replace(&mut self.guardian, parse_guardian(DEFAULT_RULES)?);
         for (index, mut draft) in demo::drafts(&batches) {
             batches[index]
                 .head_hash()
@@ -235,6 +243,7 @@ impl LedgerState {
             batches[index] = outcome.batch;
         }
         self.issuers = admitted;
+        self.guardian = rules;
         let events = batches.iter().flat_map(|batch| &batch.events);
         self.store.start_epoch(epoch, events, &logs)?;
         self.batches = batches;
@@ -594,6 +603,21 @@ pub(crate) mod tests {
         }
         let demo = hex::encode(state.key.verifying_key().to_bytes());
         assert!(!state.issuers.is_trusted(&demo));
+    }
+
+    #[test]
+    fn reset_is_independent_of_replaced_rules() {
+        let mut state = state();
+        state.set_guardian_rules("max_step_co2_kg = 1").unwrap();
+        state.reset().unwrap();
+        assert_eq!(state.batches(), self::state().batches());
+        // The replaced rules still apply to new events.
+        state.admit_issuer(&pubkey(9)).unwrap();
+        let event = next_event(&state, 9, 1_000);
+        assert!(matches!(
+            state.submit_event(event),
+            Err(StateError::Rejected(_))
+        ));
     }
 
     #[test]

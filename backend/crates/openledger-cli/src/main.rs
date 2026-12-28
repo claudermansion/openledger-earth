@@ -23,6 +23,9 @@ openledger verify-disclosure --event <json-file> --disclosure <json-file>
 openledger sign-batch --key <key-file> --file <erp-export.csv|.json> [--url http://127.0.0.1:8080]
 openledger submit --event <json-file|-> [--url http://127.0.0.1:8080]";
 
+/// The most events a node takes in one import.
+const MAX_IMPORT_ROWS: usize = 1_000;
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn main() -> ExitCode {
@@ -152,9 +155,9 @@ fn write_private(path: &Path, content: &str) -> Result<()> {
     Ok(())
 }
 
-/// Salts every entry of a `{"name": "value"}` file and stores what is needed to
-/// disclose it later. Returns name and commitment for the event.
-fn commit(secrets: &Path, out: &Path) -> Result<BTreeMap<String, String>> {
+/// Salts every entry of a `{"name": "value"}` file. Returns what is needed to
+/// disclose it later.
+fn commit(secrets: &Path) -> Result<Vec<Disclosure>> {
     let secrets: BTreeMap<String, String> =
         serde_json::from_str(&std::fs::read_to_string(secrets)?)?;
     let mut disclosures = Vec::new();
@@ -163,11 +166,7 @@ fn commit(secrets: &Path, out: &Path) -> Result<BTreeMap<String, String>> {
         getrandom::fill(&mut salt).map_err(|error| error.to_string())?;
         disclosures.push(Disclosure::new(name, value, salt));
     }
-    write_private(out, &serde_json::to_string_pretty(&disclosures)?)?;
-    Ok(disclosures
-        .iter()
-        .map(|d| (d.name.clone(), d.commitment()))
-        .collect())
+    Ok(disclosures)
 }
 
 /// Checks a list of disclosures against a signed event.
@@ -226,10 +225,21 @@ fn sign_event(mut options: Options) -> Result<String> {
     };
     // Before anything is written, so a typo leaves no file behind.
     options.finish()?;
+    let mut disclosure_file = None;
     if let Some((secrets, out)) = secrets {
-        draft.commitments = commit(Path::new(&secrets), Path::new(&out))?;
+        let disclosures = commit(Path::new(&secrets))?;
+        draft.commitments = disclosures
+            .iter()
+            .map(|d| (d.name.clone(), d.commitment()))
+            .collect();
+        disclosure_file = Some((out, serde_json::to_string_pretty(&disclosures)?));
     }
-    Ok(serde_json::to_string_pretty(&draft.sign(&key))?)
+    let event = draft.sign(&key);
+    event.check_limits()?;
+    if let Some((out, content)) = disclosure_file {
+        write_private(Path::new(&out), &content)?;
+    }
+    Ok(serde_json::to_string_pretty(&event)?)
 }
 
 /// One line of an ERP export: an event before it has a place in a chain.
@@ -274,6 +284,9 @@ fn sign_rows(
     rows: Vec<Row>,
     head: impl Fn(&str) -> Result<Head>,
 ) -> Result<Vec<SupplyChainEvent>> {
+    if rows.len() > MAX_IMPORT_ROWS {
+        return Err(format!("Höchstens {MAX_IMPORT_ROWS} Zeilen je Datei, bitte aufteilen").into());
+    }
     let mut heads = BTreeMap::<String, Head>::new();
     let mut events = Vec::with_capacity(rows.len());
     for row in rows {
@@ -297,6 +310,9 @@ fn sign_rows(
             commitments: BTreeMap::new(),
         }
         .sign(key);
+        event
+            .check_limits()
+            .map_err(|error| format!("Zeile {}: {error}", events.len() + 1))?;
         let next = step_index.checked_add(1).ok_or("Kette ist voll")?;
         heads.insert(event.batch_id.clone(), (next, event.event_hash.clone()));
         events.push(event);
@@ -438,6 +454,27 @@ mod tests {
         for path in [key, secrets, out, event] {
             std::fs::remove_file(path).unwrap();
         }
+    }
+
+    #[test]
+    fn rows_the_node_would_refuse_are_not_signed() {
+        let row = |location: &str| Row {
+            batch_id: "B-1".into(),
+            step_name: "Ernte".into(),
+            location: location.into(),
+            timestamp_utc: 1,
+            co2_emissions_kg: 5,
+            true_cost_cents: 100,
+            sensor_source: "IOT:1".into(),
+            mass_kg: None,
+            distance_km: None,
+            energy_kwh: None,
+        };
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let head = |_: &str| Ok((0, "00".to_owned()));
+        assert!(sign_rows(&key, vec![row("Graz\nWerk 2")], head).is_err());
+        let many = (0..=MAX_IMPORT_ROWS).map(|_| row("Graz")).collect();
+        assert!(sign_rows(&key, many, head).is_err());
     }
 
     #[test]

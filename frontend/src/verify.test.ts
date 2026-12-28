@@ -36,6 +36,10 @@ test('a changed value, signature or total is reported', async () => {
   assert.deepEqual(await verifyChain(totals), ['Summen passen nicht zu den Schritten']);
 });
 
+test('a broken link is no route instead of an exception', () => {
+  assert.equal(parseRoute('#/pass/%E0%A4%A'), undefined);
+});
+
 test('the QR link round-trips and detects a shortened chain', () => {
   const full = batch();
   const link = passportLink('http://host/', full);

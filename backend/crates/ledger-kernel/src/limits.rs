@@ -24,8 +24,16 @@ fn check(ok: bool, field: &'static str) -> Result<(), VerificationError> {
     }
 }
 
+/// Control characters, line separators and bidirectional formatting: they can
+/// break or visually reorder text in the passport and in logs.
+#[must_use]
+pub fn is_unsafe_in_text(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 fn is_text(value: &str, max_bytes: usize) -> bool {
-    value.len() <= max_bytes && !value.chars().any(char::is_control)
+    value.len() <= max_bytes && !value.chars().any(is_unsafe_in_text)
 }
 
 impl SupplyChainEvent {

@@ -180,10 +180,13 @@ lesenden Endpunkte durchreicht.
 
 - **Grenzen für neue Events:** `batch_id` und Commitment-Namen höchstens 64 Byte,
   `step_name`, `location`, `sensor_source` höchstens 200 Byte, keine Steuerzeichen,
-  höchstens 16 Commitments, Zahlen höchstens 10^12. Sonst `400` ohne Wirkung.
-  Gespeicherte Ketten werden beim Laden nicht daran gemessen.
+  höchstens 16 Commitments, Zahlen höchstens 10^12, auch keine Richtungs- oder
+  Zeilenumbruchzeichen. Sonst `400` ohne Wirkung.
+  Gespeicherte Ketten werden beim Laden und beim Sync nicht daran gemessen.
 - **Rate-Limit:** 200 Anfragen je Client-Adresse in 10 Sekunden (`RATE_LIMIT`, `0`
   schaltet ab), darüber `429`. Hinter einem Proxy teilen sich alle eine Adresse.
+- **Host-Prüfung:** Gegen DNS-Rebinding muss `Host` eine IP-Adresse, ein Name ohne
+  Punkt oder in `ALLOWED_HOSTS` (kommagetrennt) eingetragen sein, sonst `421`.
 - **Keine Schreibzugriffe aus Webseiten:** Die API setzt keine CORS-Header und lehnt
   `POST` mit `Origin`-Header mit `403` ab.
 - **Abhängigkeiten:** Die CI führt `cargo audit` und `npm audit` aus.

@@ -25,7 +25,13 @@ function useLive<T>(url: string): { data?: T; error?: string } {
         const response = await fetch(url);
         if (!response.ok) throw new Error(response.status === 404 ? 'Charge nicht gefunden' : `HTTP ${response.status}`);
         const data = (await response.json()) as T;
-        if (active) setState({ url, data });
+        // Unchanged data keeps its identity, so it is not checked again.
+        if (active)
+          setState((old) =>
+            old.url === url && JSON.stringify(old.data) === JSON.stringify(data)
+              ? { url, data: old.data }
+              : { url, data },
+          );
       } catch (error) {
         // The last data stays visible, marked as outdated by the error.
         if (active) setState((old) => ({ url, data: old.url === url ? old.data : undefined, error: String(error) }));
@@ -44,19 +50,21 @@ function useLive<T>(url: string): { data?: T; error?: string } {
 type Check = { state: 'pending' | 'ok' } | { state: 'bad' | 'unavailable'; problems: string[] };
 
 function useCheck(batch: Batch): Check {
-  const [check, setCheck] = useState<Check>({ state: 'pending' });
+  // The result is stored with its batch: newer data is never shown as checked.
+  const [checked, setChecked] = useState<{ batch: Batch; check: Check }>();
   useEffect(() => {
     let active = true;
+    const done = (check: Check) => active && setChecked({ batch, check });
     verifyChain(batch).then(
-      (problems) => active && setCheck(problems.length ? { state: 'bad', problems } : { state: 'ok' }),
+      (problems) => done(problems.length ? { state: 'bad', problems } : { state: 'ok' }),
       // No WebCrypto (plain http outside localhost) or an old browser.
-      (error: unknown) => active && setCheck({ state: 'unavailable', problems: [String(error)] }),
+      (error: unknown) => done({ state: 'unavailable', problems: [String(error)] }),
     );
     return () => {
       active = false;
     };
   }, [batch]);
-  return check;
+  return checked?.batch === batch ? checked.check : { state: 'pending' };
 }
 
 function QrCode({ batch }: { batch: Batch }) {

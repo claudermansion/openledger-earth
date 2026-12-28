@@ -122,7 +122,7 @@ async fn web_pages_can_neither_read_nor_write() {
 
 #[tokio::test]
 async fn too_many_requests_are_429() {
-    let app = api_gateway::rate_limited(app(), 2);
+    let app = api_gateway::protected(app(), 2, Vec::new());
     for expected in [
         StatusCode::OK,
         StatusCode::OK,
@@ -131,6 +131,29 @@ async fn too_many_requests_are_429() {
         let (status, _) = call(&app, Method::GET, "/health").await;
         assert_eq!(status, expected);
     }
+}
+
+#[tokio::test]
+async fn a_foreign_host_name_is_refused() {
+    let request = Request::builder()
+        .uri("/api/v1/batches")
+        .header(header::HOST, "evil.example:8080")
+        .body(Body::empty())
+        .unwrap();
+    let app = api_gateway::protected(app(), 0, Vec::new());
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::MISDIRECTED_REQUEST);
+}
+
+#[tokio::test]
+async fn one_oversized_row_imports_nothing() {
+    let (app, mut events) = import_fixture();
+    events[1].location = "x".repeat(201);
+    let body = serde_json::to_string(&events).unwrap();
+    let (status, report) = import(&app, "application/json", body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(report["imported"], 0);
+    assert!(report["error"].as_str().unwrap().starts_with("Event 2:"));
 }
 
 #[tokio::test]
