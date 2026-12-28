@@ -22,11 +22,12 @@ Stand: 2026-12-28
   Frontend-Tests, `npm run build` grün, im Browser gegen den Server geprüft.
 - **#10 CSV/JSON-Import:** 66 Tests, 5/5 Kani-Beweise, CI grün, Import eines
   CSV-Exports gegen den Server geprüft.
+- **#11 Härtung:** Grenzen für neue Events, Rate-Limit, CORS entfernt
+  (`tower-http` entfällt), `cargo audit` in der CI. 75 Tests.
 - #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
-1. #11 Härtung (Längenprüfung, Rate-Limit)
-2. #12 OpenAPI, Doku, Release v1.0.0
+1. #12 OpenAPI, Doku, Release v1.0.0
 
 ## Architektur-Entscheidungen
 - Persistenz nur in `node-p2p`; `ledger-kernel` bleibt ohne I/O.
@@ -66,6 +67,9 @@ Stand: 2026-12-28
 - Der Server signiert nie: `openledger sign-batch` signiert ERP-Exporte beim Betrieb,
   `POST /api/v1/events/import` nimmt nur signierte Events.
 
+- Grenzen (`ledger-kernel/src/limits.rs`) gelten nur beim Einreichen, nicht beim
+  Laden. Die API lehnt `POST` mit `Origin`-Header ab (kein schreibender Web-Client).
+
 ## Offen / bekannt
 - Sync: keine Konfliktauflösung (nur Server-Log), voller Stand je Abruf (10 MB),
   `reset` wirkt nur lokal. Snapshots haben keinen Zeitstempel; ein alter Halt lässt
@@ -90,7 +94,7 @@ Stand: 2026-12-28
   gesetzt ist.
 - Kein TLS und keine Anmeldung: Das Compose-Netz ist ein lokales Testnetz.
 - `/health` meldet weiterhin feste Werte (`active_nodes: 142`); für #9 beachten.
-- Keine Längenprüfung der Textfelder und kein Rate-Limit (#11).
+- Rate-Limit zählt je Verbindungsadresse; hinter einem Proxy teilen sich alle eine.
 - Regel 1 (Zero-Bloat): #2 hat keine Komplexität abgebaut.
 - Die Felder von `SupplyChainBatch` sind öffentlich; Append-only ist nicht durch das
   Typsystem erzwungen.

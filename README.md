@@ -8,7 +8,7 @@ Dieses Repository enthält das Rust-Backend in [`backend/`](backend/).
 ```text
                  Frontend (lokale Entwicklung)
                               |
-                              |  HTTP / JSON  (CORS permissiv)
+                              |  HTTP / JSON  (über den Vite-Proxy)
                               v
    +------------------------------------------------------+
    | api-gateway          Axum, 127.0.0.1:8080            |
@@ -176,7 +176,7 @@ Der Schlüssel bleibt beim Betrieb, der Server signiert nichts.
 (`Content-Type: text/csv`, Spalten wie die Event-Felder, ohne `commitments`).
 Antwort: `{"imported": n, "error": "..."}`. Eine fehlerhafte Datei importiert
 nichts. Lehnt der Node ein Event ab, stoppt der Import dort; die vorherigen
-bleiben, weil die Kette append-only ist. Höchstgrösse 2 MB.
+bleiben, weil die Kette append-only ist. Höchstgrösse 2 MB und 1000 Events.
 
 ## Produktpass (Frontend)
 
@@ -204,6 +204,20 @@ braucht HTTPS oder localhost. Wer den Server kontrolliert, kontrolliert auch die
 ausgelieferte Seite. Für einen Betrieb im Netz fehlt ein Webserver, der nur die
 lesenden Endpunkte durchreicht.
 
+## Schutz der API
+
+- **Grenzen für neue Events:** `batch_id` und Commitment-Namen höchstens 64 Byte,
+  `step_name`, `location`, `sensor_source` höchstens 200 Byte, keine Steuerzeichen,
+  höchstens 16 Commitments, Zahlen höchstens 10^12. Sonst `400` ohne Wirkung.
+  Gespeicherte Ketten werden beim Laden nicht daran gemessen.
+- **Rate-Limit:** 200 Anfragen je Client-Adresse in 10 Sekunden (`RATE_LIMIT`, `0`
+  schaltet ab), darüber `429`. Hinter einem Proxy teilen sich alle eine Adresse.
+- **Keine Schreibzugriffe aus Webseiten:** Die API setzt keine CORS-Header und lehnt
+  `POST` mit `Origin`-Header mit `403` ab.
+- **Abhängigkeiten:** Die CI führt `cargo audit` und `npm audit` aus.
+
+Das ersetzt keine Anmeldung (#14).
+
 ## Tests und Lints
 
 ```bash
@@ -226,7 +240,7 @@ Kani-Beweise für die Kernregeln: [FORMAL_VERIFICATION.md](backend/specs/FORMAL_
 | GET | `/api/v1/guardian/logs` | Log-Einträge, neueste zuerst |
 | GET | `/api/v1/snapshot` | Signierter Stand des Nodes (nur mit `NODE_KEY_FILE`) |
 | POST | `/api/v1/batches/{id}/simulate-anomaly` | `{ rejected_event, batch }`; `404` unbekannt, `409` bereits angehalten |
-| POST | `/api/v1/events` | Signiertes Event einreichen: `201` Batch; `403` nicht autorisiert, `404` Batch unbekannt, `409` angehalten oder nicht am Kettenende, `422` Regelverstoss (Batch wird angehalten) |
+| POST | `/api/v1/events` | Signiertes Event einreichen: `201` Batch; `400` ungültige Felder, `403` nicht autorisiert, `404` Batch unbekannt, `409` angehalten oder nicht am Kettenende, `422` Regelverstoss (Batch wird angehalten) |
 | POST | `/api/v1/reset` | `204`, neue Epoche mit signiertem Ausgangszustand |
 
 Demo-Batches: `AT-TIMBER-2026-01`, `AT-STEEL-2026-02`.
@@ -316,8 +330,7 @@ Vor einem produktiven Einsatz zu schliessen:
 - **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode und ist ausserhalb von
   Docker zugelassen. Sobald andere den Server erreichen, `DEMO_ISSUER=off` setzen.
 - **Statisches `/health`.** Die Werte bleiben auch bei angehaltenem Batch gleich.
-- **Keine Authentifizierung.** Jeder mit Zugriff kann `reset` aufrufen; durch CORS
-  `permissive` auch jede im lokalen Browser geöffnete Webseite.
+- **Keine Authentifizierung.** Jeder mit Netzzugriff kann `reset` aufrufen.
 - **Kein Schutz gegen Dateizugriff.** Wer die Datenbank schreiben kann, kann die
   Trigger entfernen. Veränderte Events werden beim Start erkannt, abgeschnittene
   Ketten oder gelöschte Alarme nicht.

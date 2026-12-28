@@ -12,6 +12,8 @@ use super::{LedgerState, StateError, parse_issuer};
 
 /// Prefix of the signed bytes; bump it whenever the format changes.
 const SNAPSHOT_DOMAIN: &[u8] = b"openledger-earth/snapshot/v1";
+/// A peer's halt reason is shown and stored, so it is cut to this length.
+const MAX_REASON_CHARS: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BatchSnapshot {
@@ -131,7 +133,8 @@ impl LedgerState {
                 Ok(_) => report.added = report.added.saturating_add(1),
                 Err(StateError::Rejected(_)) => report.halted.push(remote.id.clone()),
                 Err(
-                    StateError::Unauthorized(_)
+                    StateError::Invalid(_)
+                    | StateError::Unauthorized(_)
                     | StateError::Stale(_)
                     | StateError::BatchNotFound(_),
                 ) => {
@@ -159,6 +162,11 @@ impl LedgerState {
         reason: &str,
         now_utc: u64,
     ) -> Result<(), StateError> {
+        let reason: String = reason
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_REASON_CHARS)
+            .collect();
         let reason = format!("Gemeldet von Node {peer_pubkey:.8}: {reason}");
         let entry = GuardianLogEntry {
             id: self.logs.len() as u64 + 1,
@@ -249,6 +257,16 @@ mod tests {
         );
         assert!(log.message.starts_with("Gemeldet von Node "));
         assert_eq!(pull(&mut local, &peer), SyncReport::default());
+    }
+
+    #[test]
+    fn a_long_halt_reason_is_cut() {
+        let mut peer = state();
+        peer.batches[0].halt("x\n".repeat(10_000));
+        let mut local = state();
+        pull(&mut local, &peer);
+        let message = &local.logs_newest_first()[0].message;
+        assert!(message.len() < 600 && !message.contains('\n'));
     }
 
     #[test]
