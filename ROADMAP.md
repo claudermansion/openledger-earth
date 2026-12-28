@@ -15,7 +15,7 @@
 ## Phase 3 – Dezentrale Föderation & Deployment
 
 - [x] [#7](https://github.com/claudermansion/openledger-earth/issues/7) Knoten-Synchronisation über signierte Batch-Snapshots
-- [ ] [#8](https://github.com/claudermansion/openledger-earth/issues/8) Dockerfile und docker-compose für 3-Knoten-Testnetz
+- [x] [#8](https://github.com/claudermansion/openledger-earth/issues/8) Dockerfile und docker-compose für 3-Knoten-Testnetz
 
 ## Phase 4 – Digitaler Produkt-Pass & Release v1.0
 

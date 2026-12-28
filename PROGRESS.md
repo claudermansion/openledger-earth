@@ -15,10 +15,13 @@ Stand: 2026-12-28
   abgeschlossen.
 - **#7 Node-Synchronisation über signierte Snapshots:** 62 Tests, 5/5 Kani-Beweise,
   mit zwei Server-Prozessen geprüft
+- **#8 Dockerfile und docker-compose mit 3 Nodes:** 63 Tests, 5/5 Kani-Beweise.
+  Die Container laufen nur in der CI (`deploy/smoke.sh`); lokal gibt es kein Docker.
+  Meilenstein 3 ist damit abgeschlossen.
 - #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
-1. #8 Dockerfile und docker-compose mit 3 Nodes
+1. #9 QR-Code und öffentlicher Produktpass (React, `frontend/`)
 
 ## Architektur-Entscheidungen
 - Persistenz nur in `node-p2p`; `ledger-kernel` bleibt ohne I/O.
@@ -47,6 +50,9 @@ Stand: 2026-12-28
 - Synchronisation ist Pull-basiert (`PEERS`), es gibt keinen Schreib-Endpunkt für
   Peers. Neue Events laufen durch `submit_event`; Halts zugelassener Peers werden
   übernommen (`CheckType::PeerReport`).
+- Im Container-Image ist der Demo-Schlüssel abgeschaltet (`DEMO_ISSUER=off`); die
+  Demo-Daten werden trotzdem damit erzeugt. Node-Schlüssel liegen je in einem Volume,
+  nur die öffentlichen in `.env`. Ports nur auf localhost.
 
 ## Offen / bekannt
 - Sync: keine Konfliktauflösung (nur Server-Log), voller Stand je Abruf (10 MB),
@@ -64,8 +70,10 @@ Stand: 2026-12-28
 - Repo heisst `openledger-earth` (vorhanden), nicht `openledger-core`.
 - `npm run build` entfällt, bis `frontend/` existiert (#9).
 - Abgeschnittene Ketten oder gelöschte Alarme erkennt das Laden nicht.
-- Der öffentliche Demo-Schlüssel ist immer zugelassen. Vor einem Betrieb ausserhalb
-  von localhost abschaltbar machen (spätestens #8).
+- Ausserhalb von Docker ist der Demo-Schlüssel zugelassen, bis `DEMO_ISSUER=off`
+  gesetzt ist.
+- Kein TLS und keine Anmeldung: Das Compose-Netz ist ein lokales Testnetz.
+- `/health` meldet weiterhin feste Werte (`active_nodes: 142`); für #9 beachten.
 - Keine Längenprüfung der Textfelder und kein Rate-Limit (#11).
 - Regel 1 (Zero-Bloat): #2 hat keine Komplexität abgebaut.
 - Die Felder von `SupplyChainBatch` sind öffentlich; Append-only ist nicht durch das
