@@ -1,5 +1,6 @@
-//! Size limits for events from outside. They are checked on submission only, not
-//! when stored chains are replayed, so tightening them never breaks old data.
+//! Limits for events from outside. Stored chains are never measured against them
+//! when they are replayed. Events taken over from a peer only have to pass
+//! `check_content`: its chain may hold longer fields from before the limits.
 
 use crate::{SupplyChainEvent, VerificationError};
 
@@ -32,25 +33,23 @@ pub fn is_unsafe_in_text(c: char) -> bool {
         || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
-fn is_text(value: &str, max_bytes: usize) -> bool {
-    value.len() <= max_bytes && !value.chars().any(is_unsafe_in_text)
-}
-
 impl SupplyChainEvent {
-    /// Refuses oversized fields, control characters and huge numbers. Cheap, so
-    /// it can run before any hashing.
-    pub fn check_limits(&self) -> Result<(), VerificationError> {
-        for (field, value, max) in [
-            ("batch_id", &self.batch_id, MAX_ID_BYTES),
-            ("step_name", &self.step_name, MAX_TEXT_BYTES),
-            ("location", &self.location, MAX_TEXT_BYTES),
-            ("sensor_source", &self.sensor_source, MAX_TEXT_BYTES),
-            ("previous_hash", &self.previous_hash, HASH_CHARS),
-            ("event_hash", &self.event_hash, HASH_CHARS),
-            ("issuer_pubkey", &self.issuer_pubkey, HASH_CHARS),
-            ("signature", &self.signature, SIGNATURE_CHARS),
-        ] {
-            check(is_text(value, max), field)?;
+    /// Refuses characters that disguise text and numbers the browser cannot add
+    /// up exactly.
+    pub fn check_content(&self) -> Result<(), VerificationError> {
+        for (field, value) in
+            [
+                ("batch_id", &self.batch_id),
+                ("step_name", &self.step_name),
+                ("location", &self.location),
+                ("sensor_source", &self.sensor_source),
+            ]
+            .into_iter()
+            .chain(self.commitments.iter().flat_map(|(name, commitment)| {
+                [("commitments", name), ("commitments", commitment)]
+            }))
+        {
+            check(!value.chars().any(is_unsafe_in_text), field)?;
         }
         for (field, value) in [
             ("timestamp_utc", Some(self.timestamp_utc)),
@@ -62,13 +61,31 @@ impl SupplyChainEvent {
         ] {
             check(value.is_none_or(|value| value <= MAX_VALUE), field)?;
         }
+        Ok(())
+    }
+
+    /// `check_content` plus the size of every field. Cheap, so it can run before
+    /// any hashing.
+    pub fn check_limits(&self) -> Result<(), VerificationError> {
+        for (field, value, max) in [
+            ("batch_id", &self.batch_id, MAX_ID_BYTES),
+            ("step_name", &self.step_name, MAX_TEXT_BYTES),
+            ("location", &self.location, MAX_TEXT_BYTES),
+            ("sensor_source", &self.sensor_source, MAX_TEXT_BYTES),
+            ("previous_hash", &self.previous_hash, HASH_CHARS),
+            ("event_hash", &self.event_hash, HASH_CHARS),
+            ("issuer_pubkey", &self.issuer_pubkey, HASH_CHARS),
+            ("signature", &self.signature, SIGNATURE_CHARS),
+        ] {
+            check(value.len() <= max, field)?;
+        }
         check(self.commitments.len() <= MAX_COMMITMENTS, "commitments")?;
         for (name, commitment) in &self.commitments {
             check(
-                is_text(name, MAX_ID_BYTES) && is_text(commitment, HASH_CHARS),
+                name.len() <= MAX_ID_BYTES && commitment.len() <= HASH_CHARS,
                 "commitments",
             )?;
         }
-        Ok(())
+        self.check_content()
     }
 }

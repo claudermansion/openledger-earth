@@ -22,6 +22,8 @@ pub use guard::protected;
 
 /// Most events one import may carry: each is persisted under the ledger lock.
 const MAX_IMPORT_EVENTS: usize = 1_000;
+/// Largest snapshot taken from a peer (#20 makes the sync incremental).
+const MAX_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Another node whose snapshots are taken over.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,9 +37,10 @@ impl Peer {
     #[must_use]
     pub fn parse(entry: &str) -> Option<Self> {
         let (url, pubkey) = entry.trim().rsplit_once('=')?;
-        (url.starts_with("http") && pubkey.len() == 64).then(|| Self {
+        let is_key = pubkey.len() == 64 && pubkey.bytes().all(|b| b.is_ascii_hexdigit());
+        (url.starts_with("http") && is_key).then(|| Self {
             url: url.trim_end_matches('/').to_owned(),
-            pubkey: pubkey.to_owned(),
+            pubkey: pubkey.to_ascii_lowercase(),
         })
     }
 }
@@ -60,7 +63,13 @@ pub async fn sync_once(
             .timeout_global(Some(Duration::from_secs(10)))
             .build()
             .into();
-        agent.get(url).call()?.body_mut().read_to_string()
+        agent
+            .get(url)
+            .call()?
+            .body_mut()
+            .with_config()
+            .limit(MAX_SNAPSHOT_BYTES)
+            .read_to_string()
     })
     .await??;
     let snapshot: Snapshot = serde_json::from_str(&body)?;
@@ -151,8 +160,11 @@ struct AnomalyReport {
 async fn simulate_anomaly(
     State(ledger): State<SharedLedger>,
     Path(id): Path<String>,
-) -> Result<Json<AnomalyReport>, ApiError> {
+) -> Result<Response, ApiError> {
     let mut ledger = ledger.write().await;
+    if !ledger.demo_enabled() {
+        return Ok(demo_disabled());
+    }
     let rejected_event = ledger.simulate_anomaly(&id, now_utc())?;
     let batch = ledger
         .batch(&id)
@@ -162,7 +174,14 @@ async fn simulate_anomaly(
     Ok(Json(AnomalyReport {
         rejected_event,
         batch,
-    }))
+    })
+    .into_response())
+}
+
+/// Without the demo key, strangers must not halt or reset anything.
+fn demo_disabled() -> Response {
+    let body = serde_json::json!({ "error": "Demo-Funktionen sind abgeschaltet" });
+    (StatusCode::FORBIDDEN, Json(body)).into_response()
 }
 
 async fn submit_event(
@@ -249,10 +268,14 @@ async fn import_events(
     (StatusCode::CREATED, Json(report)).into_response()
 }
 
-async fn reset(State(ledger): State<SharedLedger>) -> Result<StatusCode, ApiError> {
-    ledger.write().await.reset()?;
+async fn reset(State(ledger): State<SharedLedger>) -> Result<Response, ApiError> {
+    let mut ledger = ledger.write().await;
+    if !ledger.demo_enabled() {
+        return Ok(demo_disabled());
+    }
+    ledger.reset()?;
     tracing::info!("ledger reset to signed initial state");
-    Ok(StatusCode::NO_CONTENT)
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[derive(Debug)]

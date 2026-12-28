@@ -36,7 +36,9 @@ fi
 rm event.json
 
 for port in 8081 8082 8083; do await_halt "$port"; done
+# Without its peers, so that only its own database can bring the halt back.
+docker compose stop wien graz
 docker compose restart linz
-docker compose up -d --wait
+docker compose up -d --wait --no-deps linz
 halted 8082
 echo "Alle drei Nodes haben den Halt, auch nach einem Neustart."

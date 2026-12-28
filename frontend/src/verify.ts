@@ -103,6 +103,11 @@ function fromHex(hex: string, length: number): Uint8Array<ArrayBuffer> {
   return Uint8Array.from({ length }, (_, i) => Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16));
 }
 
+/** Throws if this browser cannot check at all: no WebCrypto (plain http outside localhost) or no Ed25519. */
+export async function assertCanVerify(): Promise<void> {
+  await crypto.subtle.importKey('raw', fromHex(DEMO_PUBKEY, 32), 'Ed25519', false, ['verify']);
+}
+
 /** Returns what is wrong with the chain of `batch`; empty if nothing is. */
 export async function verifyChain(batch: Batch): Promise<string[]> {
   const problems: string[] = [];
@@ -113,11 +118,16 @@ export async function verifyChain(batch: Batch): Promise<string[]> {
     const fail = (text: string) => problems.push(`Schritt ${index + 1}: ${text}`);
     if (event.batch_id !== batch.id || event.step_index !== index) fail('gehört nicht an diese Stelle');
     if (event.previous_hash !== previous) fail('Verkettung unterbrochen');
-    const hash = await digest(event);
-    if (toHex(hash) !== event.event_hash) fail('Inhalt passt nicht zum Hash');
-    const key = await crypto.subtle.importKey('raw', fromHex(event.issuer_pubkey, 32), 'Ed25519', false, ['verify']);
-    const signed = await crypto.subtle.verify('Ed25519', key, fromHex(event.signature, 64), hash);
-    if (!signed) fail('Signatur ungültig');
+    try {
+      const hash = await digest(event);
+      if (toHex(hash) !== event.event_hash) fail('Inhalt passt nicht zum Hash');
+      const key = await crypto.subtle.importKey('raw', fromHex(event.issuer_pubkey, 32), 'Ed25519', false, ['verify']);
+      const signed = await crypto.subtle.verify('Ed25519', key, fromHex(event.signature, 64), hash);
+      if (!signed) fail('Signatur ungültig');
+    } catch (error) {
+      // Malformed data from the node is a failed check, not a weak browser.
+      fail(`nicht prüfbar (${String(error)})`);
+    }
     previous = event.event_hash;
     co2 += event.co2_emissions_kg;
     cost += event.true_cost_cents;

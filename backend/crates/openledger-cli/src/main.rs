@@ -261,14 +261,14 @@ struct Row {
 /// A JSON array for `.json` files, otherwise CSV with a header line.
 fn read_rows(path: &Path) -> Result<Vec<Row>> {
     let content = std::fs::read_to_string(path)?;
+    // Excel and other Windows tools put a byte order mark in front.
+    let content = content.trim_start_matches('\u{feff}');
     if path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("json"))
     {
-        Ok(serde_json::from_str(&content)?)
+        Ok(serde_json::from_str(content)?)
     } else {
-        // Excel puts a byte order mark in front.
-        let content = content.trim_start_matches('\u{feff}');
         Ok(csv::Reader::from_reader(content.as_bytes())
             .deserialize()
             .collect::<std::result::Result<_, _>>()?)
@@ -335,6 +335,8 @@ fn head(url: &str, batch: &str) -> Result<Head> {
     .call()
     .map_err(|error| format!("Charge {batch}: {error}"))?
     .body_mut()
+    .with_config()
+    .limit(64 * 1024 * 1024)
     .read_to_string()?;
     let found: SupplyChainBatch = serde_json::from_str(&body)?;
     Ok((

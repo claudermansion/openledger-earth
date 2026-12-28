@@ -1,6 +1,6 @@
 import qrcode from 'qrcode-generator';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { type Anchor, type Batch, DEMO_PUBKEY, matchesAnchor, parseRoute, passportLink, verifyChain } from './verify.ts';
+import { type Anchor, type Batch, DEMO_PUBKEY, assertCanVerify, matchesAnchor, parseRoute, passportLink, verifyChain } from './verify.ts';
 
 const euro = (cents: number) => (cents / 100).toLocaleString('de-AT', { style: 'currency', currency: 'EUR' });
 const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString('de-AT');
@@ -20,9 +20,11 @@ function useLive<T>(url: string): { data?: T; error?: string } {
   const [state, setState] = useState<{ url: string; data?: T; error?: string }>({ url });
   useEffect(() => {
     let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    // The next load starts after this one, so an older answer never wins.
     const load = async () => {
       try {
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
         if (!response.ok) throw new Error(response.status === 404 ? 'Charge nicht gefunden' : `HTTP ${response.status}`);
         const data = (await response.json()) as T;
         // Unchanged data keeps its identity, so it is not checked again.
@@ -36,12 +38,12 @@ function useLive<T>(url: string): { data?: T; error?: string } {
         // The last data stays visible, marked as outdated by the error.
         if (active) setState((old) => ({ url, data: old.url === url ? old.data : undefined, error: String(error) }));
       }
+      if (active) timer = setTimeout(load, 5000);
     };
     void load();
-    const timer = setInterval(load, 5000);
     return () => {
       active = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [url]);
   return state.url === url ? state : {};
@@ -55,9 +57,12 @@ function useCheck(batch: Batch): Check {
   useEffect(() => {
     let active = true;
     const done = (check: Check) => active && setChecked({ batch, check });
-    verifyChain(batch).then(
-      (problems) => done(problems.length ? { state: 'bad', problems } : { state: 'ok' }),
-      // No WebCrypto (plain http outside localhost) or an old browser.
+    assertCanVerify().then(
+      () =>
+        verifyChain(batch).then(
+          (problems) => done(problems.length ? { state: 'bad', problems } : { state: 'ok' }),
+          (error: unknown) => done({ state: 'bad', problems: [String(error)] }),
+        ),
       (error: unknown) => done({ state: 'unavailable', problems: [String(error)] }),
     );
     return () => {
@@ -106,12 +111,13 @@ function Passport({ batch, anchor }: { batch: Batch; anchor?: Anchor }) {
       {check.state === 'unavailable' && (
         <p className="note warn">Dieser Browser kann hier nicht prüfen (HTTPS oder localhost nötig): {check.problems[0]}</p>
       )}
-      {anchor &&
-        (matchesAnchor(batch, anchor) ? (
-          <p className="note ok">Der QR-Code passt zur Kette (Stand nach {anchor.steps} Schritten).</p>
-        ) : (
-          <p className="note bad">Der QR-Code passt nicht zur Kette. Die Historie wurde ersetzt oder gekürzt.</p>
-        ))}
+      {anchor && !matchesAnchor(batch, anchor) && (
+        <p className="note bad">Der QR-Code passt nicht zur Kette. Die Historie wurde ersetzt oder gekürzt.</p>
+      )}
+      {/* The node only claims the hashes: confirm the label after they were recomputed. */}
+      {anchor && matchesAnchor(batch, anchor) && check.state === 'ok' && (
+        <p className="note ok">Der QR-Code passt zur Kette (Stand nach {anchor.steps} Schritten).</p>
+      )}
       {demo && (
         <p className="note warn">Demo-Daten: signiert mit einem öffentlichen Schlüssel, also kein Herkunftsnachweis.</p>
       )}

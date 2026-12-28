@@ -117,6 +117,14 @@ impl LedgerState {
         self.issuers.revoke(&self.key.verifying_key());
     }
 
+    /// Whether the public demo key is still admitted, which the demo functions
+    /// (anomaly, reset) require.
+    #[must_use]
+    pub fn demo_enabled(&self) -> bool {
+        self.issuers
+            .is_trusted(&hex::encode(self.key.verifying_key().to_bytes()))
+    }
+
     /// Replaces the built-in plausibility rules for all further events.
     pub fn set_guardian_rules(&mut self, toml: &str) -> Result<(), StateError> {
         self.guardian = parse_guardian(toml)?;
@@ -137,7 +145,7 @@ impl LedgerState {
         self.admit_event(event)
     }
 
-    /// `submit_event` without the input limits, for events a peer already holds:
+    /// `submit_event` without the size limits, for events a peer already holds:
     /// it may have accepted them before the limits existed.
     fn admit_event(&mut self, event: SupplyChainEvent) -> Result<SupplyChainBatch, StateError> {
         let index = self.index_of(&event.batch_id)?;
