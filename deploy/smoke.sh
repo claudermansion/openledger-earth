@@ -41,4 +41,5 @@ docker compose stop wien graz
 docker compose restart linz
 docker compose up -d --wait --no-deps linz
 halted 8082
-echo "Alle drei Nodes haben den Halt, auch nach einem Neustart."
+docker compose up -d --wait
+echo "Alle drei Nodes haben den Halt, Linz auch nach einem Neustart ohne Peers."

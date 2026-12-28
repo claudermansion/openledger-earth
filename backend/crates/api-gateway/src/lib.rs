@@ -210,6 +210,7 @@ fn parse_events(headers: &HeaderMap, body: &str) -> Result<Vec<SupplyChainEvent>
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.starts_with("text/csv"));
+    let body = body.trim_start_matches('\u{feff}');
     let parsed = if csv {
         csv::Reader::from_reader(body.as_bytes())
             .deserialize()

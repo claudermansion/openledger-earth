@@ -71,11 +71,16 @@ Stand: 2026-12-28
 - Der Server signiert nie: `openledger sign-batch` signiert ERP-Exporte beim Betrieb,
   `POST /api/v1/events/import` nimmt nur signierte Events.
 
-- Grenzen (`ledger-kernel/src/limits.rs`) gelten nur beim Einreichen, nicht beim
-  Laden. Die API lehnt `POST` mit `Origin`-Header ab (kein schreibender Web-Client).
+- Grenzen (`ledger-kernel/src/limits.rs`): beim Einreichen `check_limits`, beim Sync
+  nur `check_content` (Zeichen, Zahlen), beim Laden keine. Die API lehnt `POST` mit `Origin`-Header ab (kein schreibender Web-Client).
+- `reset` und `simulate-anomaly` sind ohne Demo-Schlüssel abgeschaltet (`403`).
+- `api_gateway::protected` prüft `Host` (`ALLOWED_HOSTS`) und das Rate-Limit.
 
 ## Offen / bekannt
-- Sync: keine Konfliktauflösung (nur Server-Log), voller Stand je Abruf (10 MB),
+- Review (3 Runden) offen gelassen: Mit über 10'000 Client-Netzen je 10 s lässt sich
+  die Rate-Tabelle füllen; neue Clients bekommen dann `429` (erst mit #14 lösbar).
+  Import: über 2 MB antwortet `413` ohne `ImportReport` (dokumentiert).
+- Sync: keine Konfliktauflösung (nur Server-Log), voller Stand je Abruf (64 MiB),
   `reset` wirkt nur lokal. Snapshots haben keinen Zeitstempel; ein alter Halt lässt
   sich nach einem `reset` erneut einspielen.
 - Selektive Offenlegung ist kein Zero-Knowledge-Beweis; ein Grenzwert lässt sich nur

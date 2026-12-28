@@ -104,8 +104,9 @@ PEERS=http://127.0.0.1:8081=<pubkey-a> BIND_ADDR=127.0.0.1:8082 DATABASE_PATH=b.
 - Neue Events werden geprüft wie eingereichte. `TRUSTED_ISSUERS` muss deshalb auf
   allen Nodes gleich sein.
 - Hat ein zugelassener Peer eine Charge angehalten, hält auch dieser Node sie an.
-  `reset` wirkt deshalb nur, wenn er auf allen Nodes ausgeführt wird, bevor sie
-  wieder synchronisieren.
+  Ein `reset` allein hebt das nicht auf, der nächste Abruf bringt den Halt zurück:
+  alle Nodes ohne `PEERS` neu starten und zurücksetzen (braucht den Demo-Schlüssel)
+  oder ihre Datenbanken löschen (im Testnetz `docker compose down -v`).
 - Weichen zwei Ketten voneinander ab, bleibt jede unverändert; das Server-Log
   meldet den Konflikt.
 
@@ -186,7 +187,8 @@ lesenden Endpunkte durchreicht.
   höchstens 16 Commitments, Zahlen höchstens 10^12, auch keine Richtungs- oder
   Zeilenumbruchzeichen. Sonst `400` ohne Wirkung.
   Gespeicherte Ketten werden beim Laden nicht daran gemessen; beim Sync gelten nur
-  die Zeichen- und Zahlengrenzen, nicht die Längen.
+  die Zeichen- und Zahlengrenzen, nicht die Längen. Alte Events, die gegen diese
+  verstossen, werden nicht mehr synchronisiert.
 - **Rate-Limit:** 200 Anfragen je Client-Adresse in 10 Sekunden (`RATE_LIMIT`, `0`
   schaltet ab), darüber `429`. Hinter einem Proxy teilen sich alle eine Adresse.
 - **Host-Prüfung:** Gegen DNS-Rebinding muss `Host` eine IP-Adresse, ein Name ohne
@@ -265,7 +267,7 @@ Vor einem produktiven Einsatz zu schliessen:
 - **Vertrauen in Peers.** Ein zugelassener Peer kann jede Charge anhalten.
   Konflikte werden nicht aufgelöst, `reset` eines Nodes wird nicht weitergegeben,
   und ein Peer mit Alarm hält die Charge danach erneut an. Jeder Abruf überträgt
-  den gesamten Stand (Obergrenze 10 MB).
+  den gesamten Stand (Obergrenze 64 MiB).
 - **Öffentlicher Demo-Schlüssel.** Er steht im Quellcode und ist ausserhalb von
   Docker zugelassen. Sobald andere den Server erreichen, `DEMO_ISSUER=off` setzen.
 - **Statisches `/health`.** Die Werte bleiben auch bei angehaltenem Batch gleich.
