@@ -25,12 +25,12 @@ Stand: 2026-12-28
 - **#11 Härtung:** Grenzen für neue Events, Rate-Limit, CORS entfernt
   (`tower-http` entfällt), `cargo audit` in der CI. 71 Tests.
 - **#12 OpenAPI (`docs/openapi.json`), `docs/ARCHITECTURE.md`, Version 1.0.0:** 72
-  Tests, 5/5 Kani-Beweise. Das Release `v1.0.0` ist ein Entwurf; #12 bleibt bis zur
-  Veröffentlichung nach dem Merge offen.
+  Tests, 5/5 Kani-Beweise. Das Release `v1.0.0` fehlt noch (Claude darf keine
+  Releases anlegen); #12 bleibt bis dahin offen.
 - #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
-1. PR #27 mergen, Release `v1.0.0` veröffentlichen, #12 schliessen
+1. PR #27 mergen, Release `v1.0.0` auf `main` anlegen, #12 schliessen
 2. Phasen 5–9 (`ROADMAP.md`, #14–#26)
 
 ## Architektur-Entscheidungen
