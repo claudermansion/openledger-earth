@@ -12,6 +12,7 @@ x-env: &env
   NODE_KEY_FILE: /data/node.key
   TRUSTED_ISSUERS: ${TRUSTED_ISSUERS:-}
   SYNC_INTERVAL_SECS: ${SYNC_INTERVAL_SECS:-10}
+  RATE_LIMIT: ${RATE_LIMIT:-200}
 
 services:
   wien:

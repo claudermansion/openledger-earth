@@ -86,6 +86,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Ok(value) => value.parse()?,
         Err(_) => DEFAULT_RATE_LIMIT,
     };
+    // Comma separated DNS names under which the node is reached, see `protected`.
+    let allowed_hosts = std::env::var("ALLOWED_HOSTS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|host| !host.is_empty())
+        .map(str::to_owned)
+        .collect();
     let ledger = ledger.into_shared();
     if !peers.is_empty() {
         tokio::spawn(sync_loop(
@@ -97,7 +105,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let listener = TcpListener::bind(&addr).await?;
     tracing::info!("OpenLedger Earth API auf http://{}", listener.local_addr()?);
 
-    let app = api_gateway::rate_limited(api_gateway::router(ledger, key), rate_limit);
+    let app = api_gateway::protected(api_gateway::router(ledger, key), rate_limit, allowed_hosts);
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),

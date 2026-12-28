@@ -5,7 +5,7 @@
 
 use ai_guardian::{CheckType, GuardianLogEntry, LogStatus};
 use ed25519_dalek::{Signature, Signer, SigningKey};
-use ledger_kernel::{BatchStatus, SupplyChainEvent};
+use ledger_kernel::{BatchStatus, SupplyChainEvent, is_unsafe_in_text};
 use serde::{Deserialize, Serialize};
 
 use super::{LedgerState, StateError, parse_issuer};
@@ -129,12 +129,11 @@ impl LedgerState {
             if self.batches[index].status != BatchStatus::Verified {
                 break;
             }
-            match self.submit_event(event) {
+            match self.admit_event(event) {
                 Ok(_) => report.added = report.added.saturating_add(1),
                 Err(StateError::Rejected(_)) => report.halted.push(remote.id.clone()),
                 Err(
-                    StateError::Invalid(_)
-                    | StateError::Unauthorized(_)
+                    StateError::Unauthorized(_)
                     | StateError::Stale(_)
                     | StateError::BatchNotFound(_),
                 ) => {
@@ -164,7 +163,7 @@ impl LedgerState {
     ) -> Result<(), StateError> {
         let reason: String = reason
             .chars()
-            .filter(|c| !c.is_control())
+            .filter(|c| !is_unsafe_in_text(*c))
             .take(MAX_REASON_CHARS)
             .collect();
         let reason = format!("Gemeldet von Node {peer_pubkey:.8}: {reason}");
@@ -257,6 +256,38 @@ mod tests {
         );
         assert!(log.message.starts_with("Gemeldet von Node "));
         assert_eq!(pull(&mut local, &peer), SyncReport::default());
+    }
+
+    #[test]
+    fn events_from_before_the_limits_still_sync() {
+        let mut peer = state();
+        peer.admit_issuer(&pubkey(9)).unwrap();
+        let mut event = next_event(&peer, 9, 1_000);
+        event.location = "x".repeat(250);
+        let event = resign(event, 9);
+        peer.admit_event(event).unwrap();
+        let mut local = state();
+        local.admit_issuer(&pubkey(9)).unwrap();
+        assert_eq!(pull(&mut local, &peer).added, 1);
+    }
+
+    fn resign(event: SupplyChainEvent, seed: u8) -> SupplyChainEvent {
+        ledger_kernel::EventDraft {
+            batch_id: event.batch_id,
+            step_index: event.step_index,
+            step_name: event.step_name,
+            location: event.location,
+            previous_hash: event.previous_hash,
+            timestamp_utc: event.timestamp_utc,
+            co2_emissions_kg: event.co2_emissions_kg,
+            true_cost_cents: event.true_cost_cents,
+            sensor_source: event.sensor_source,
+            mass_kg: event.mass_kg,
+            distance_km: event.distance_km,
+            energy_kwh: event.energy_kwh,
+            commitments: event.commitments,
+        }
+        .sign(&SigningKey::from_bytes(&[seed; 32]))
     }
 
     #[test]

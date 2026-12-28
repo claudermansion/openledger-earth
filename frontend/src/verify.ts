@@ -142,7 +142,13 @@ export function passportLink(base: string, batch: Batch): string {
 export function parseRoute(hash: string): { id: string; anchor?: Anchor } | undefined {
   const match = /^#\/pass\/([^?]+)(?:\?(.*))?$/.exec(hash);
   if (!match) return undefined;
-  const id = decodeURIComponent(match[1]);
+  let id: string;
+  try {
+    id = decodeURIComponent(match[1]);
+  } catch {
+    // A mistyped or truncated link shows the list instead of a blank page.
+    return undefined;
+  }
   const query = new URLSearchParams(match[2]);
   const head = query.get('head');
   const steps = Number(query.get('steps'));

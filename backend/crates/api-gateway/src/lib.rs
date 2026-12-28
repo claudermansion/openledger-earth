@@ -18,7 +18,7 @@ use ledger_kernel::{SupplyChainBatch, SupplyChainEvent};
 use node_p2p::{SharedLedger, Snapshot, StateError, SyncReport};
 use serde::Serialize;
 
-pub use guard::rate_limited;
+pub use guard::protected;
 
 /// Most events one import may carry: each is persisted under the ledger lock.
 const MAX_IMPORT_EVENTS: usize = 1_000;
@@ -203,11 +203,17 @@ fn parse_events(headers: &HeaderMap, body: &str) -> Result<Vec<SupplyChainEvent>
     if events.len() > MAX_IMPORT_EVENTS {
         return Err(format!("Höchstens {MAX_IMPORT_EVENTS} Events je Import"));
     }
+    for (index, event) in events.iter().enumerate() {
+        event
+            .check_limits()
+            .map_err(|error| format!("Event {}: {error}", index + 1))?;
+    }
     Ok(events)
 }
 
 /// Submits events in file order and stops at the first one that is refused.
-/// The whole file is parsed first, so a malformed row imports nothing. Events
+/// The whole file is parsed and checked against the input limits first, so a
+/// malformed or oversized row imports nothing. Events
 /// accepted before a refusal stay, the chain is append-only.
 async fn import_events(
     State(ledger): State<SharedLedger>,
