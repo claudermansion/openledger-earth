@@ -25,6 +25,7 @@ openledger submit --event <json-file|-> [--url http://127.0.0.1:8080]";
 
 /// The most events a node takes in one import.
 const MAX_IMPORT_ROWS: usize = 1_000;
+const HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -158,8 +159,7 @@ fn write_private(path: &Path, content: &str) -> Result<()> {
 /// Salts every entry of a `{"name": "value"}` file. Returns what is needed to
 /// disclose it later.
 fn commit(secrets: &Path) -> Result<Vec<Disclosure>> {
-    let secrets: BTreeMap<String, String> =
-        serde_json::from_str(&std::fs::read_to_string(secrets)?)?;
+    let secrets: BTreeMap<String, String> = serde_json::from_str(&read_text(secrets)?)?;
     let mut disclosures = Vec::new();
     for (name, value) in secrets {
         let mut salt = [0_u8; 32];
@@ -171,8 +171,8 @@ fn commit(secrets: &Path) -> Result<Vec<Disclosure>> {
 
 /// Checks a list of disclosures against a signed event.
 fn verify_disclosure(event: &Path, disclosure: &Path) -> Result<String> {
-    let event: SupplyChainEvent = serde_json::from_str(&std::fs::read_to_string(event)?)?;
-    let disclosures: Vec<Disclosure> = serde_json::from_str(&std::fs::read_to_string(disclosure)?)?;
+    let event: SupplyChainEvent = serde_json::from_str(&read_text(event)?)?;
+    let disclosures: Vec<Disclosure> = serde_json::from_str(&read_text(disclosure)?)?;
     if disclosures.is_empty() {
         return Err("Keine Offenlegung in der Datei".into());
     }
@@ -192,7 +192,7 @@ fn verify_disclosure(event: &Path, disclosure: &Path) -> Result<String> {
 
 fn read_key(path: &Path) -> Result<SigningKey> {
     let mut seed = [0_u8; 32];
-    hex::decode_to_slice(std::fs::read_to_string(path)?.trim(), &mut seed)
+    hex::decode_to_slice(read_text(path)?.trim(), &mut seed)
         .map_err(|_| "Schlüsseldatei enthält keinen 32-Byte-Hex-Schlüssel")?;
     Ok(SigningKey::from_bytes(&seed))
 }
@@ -258,16 +258,23 @@ struct Row {
     energy_kwh: Option<u64>,
 }
 
+/// Excel and other Windows tools put a byte order mark in front.
+fn without_bom(text: &str) -> &str {
+    text.trim_start_matches('\u{feff}')
+}
+
+fn read_text(path: impl AsRef<Path>) -> Result<String> {
+    Ok(without_bom(&std::fs::read_to_string(path)?).to_owned())
+}
+
 /// A JSON array for `.json` files, otherwise CSV with a header line.
 fn read_rows(path: &Path) -> Result<Vec<Row>> {
-    let content = std::fs::read_to_string(path)?;
-    // Excel and other Windows tools put a byte order mark in front.
-    let content = content.trim_start_matches('\u{feff}');
+    let content = read_text(path)?;
     if path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("json"))
     {
-        Ok(serde_json::from_str(content)?)
+        Ok(serde_json::from_str(&content)?)
     } else {
         Ok(csv::Reader::from_reader(content.as_bytes())
             .deserialize()
@@ -328,16 +335,21 @@ fn head(url: &str, batch: &str) -> Result<Head> {
     {
         return Err(format!("Ungültige Chargen-ID: {batch}").into());
     }
-    let body = ureq::get(format!(
-        "{}/api/v1/batches/{batch}",
-        url.trim_end_matches('/')
-    ))
-    .call()
-    .map_err(|error| format!("Charge {batch}: {error}"))?
-    .body_mut()
-    .with_config()
-    .limit(64 * 1024 * 1024)
-    .read_to_string()?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(HTTP_TIMEOUT))
+        .build()
+        .into();
+    let body = agent
+        .get(format!(
+            "{}/api/v1/batches/{batch}",
+            url.trim_end_matches('/')
+        ))
+        .call()
+        .map_err(|error| format!("Charge {batch}: {error}"))?
+        .body_mut()
+        .with_config()
+        .limit(64 * 1024 * 1024)
+        .read_to_string()?;
     let found: SupplyChainBatch = serde_json::from_str(&body)?;
     Ok((
         u32::try_from(found.events.len())?,
@@ -349,13 +361,13 @@ fn submit(event: &str, url: &str) -> Result<String> {
     let body = if event == "-" {
         let mut body = String::new();
         std::io::stdin().read_to_string(&mut body)?;
-        body
+        without_bom(&body).to_owned()
     } else {
-        std::fs::read_to_string(event)?
+        read_text(event)?
     };
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
-        .timeout_global(Some(std::time::Duration::from_secs(30)))
+        .timeout_global(Some(HTTP_TIMEOUT))
         .build()
         .into();
     let mut response = agent
@@ -456,6 +468,11 @@ mod tests {
         for path in [key, secrets, out, event] {
             std::fs::remove_file(path).unwrap();
         }
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_ignored() {
+        assert_eq!(without_bom("\u{feff}[1]"), "[1]");
     }
 
     #[test]
