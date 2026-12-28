@@ -20,10 +20,13 @@ Stand: 2026-12-28
   Meilenstein 3 ist damit abgeschlossen.
 - **#9 Produktpass und QR-Code (`frontend/`, React + Vite):** 63 Rust-Tests, 4
   Frontend-Tests, `npm run build` grün, im Browser gegen den Server geprüft.
+- **#10 CSV/JSON-Import:** 66 Tests, 5/5 Kani-Beweise, CI grün, Import eines
+  CSV-Exports gegen den Server geprüft.
 - #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
-1. #10 Stapelimport von CSV/JSON
+1. #11 Härtung (Längenprüfung, Rate-Limit)
+2. #12 OpenAPI, Doku, Release v1.0.0
 
 ## Architektur-Entscheidungen
 - Persistenz nur in `node-p2p`; `ledger-kernel` bleibt ohne I/O.
@@ -60,6 +63,8 @@ Stand: 2026-12-28
   `frontend/src/testdata/` anpassen.
 - Der QR-Code trägt Schrittzahl und Ketten-Hash. Das Frontend liest nur
   `/api/v1/batches` über den Vite-Proxy.
+- Der Server signiert nie: `openledger sign-batch` signiert ERP-Exporte beim Betrieb,
+  `POST /api/v1/events/import` nimmt nur signierte Events.
 
 ## Offen / bekannt
 - Sync: keine Konfliktauflösung (nur Server-Log), voller Stand je Abruf (10 MB),
@@ -76,7 +81,10 @@ Stand: 2026-12-28
 - Die Grenzwerte in `rules.toml` sind Beispielwerte ohne Quelle.
 - Repo heisst `openledger-earth` (vorhanden), nicht `openledger-core`.
 - Das Frontend läuft nur mit dem Vite-Server; kein Webserver im Container.
-- Regel 1 (Zero-Bloat): #9 hat keine Komplexität abgebaut.
+- Regel 1 (Zero-Bloat): #9 und #10 haben keine Komplexität abgebaut.
+- Import ist nicht atomar (Abbruch beim ersten abgelehnten Event); ein erneuter
+  Import derselben Datei wird nicht fortgesetzt. `sign-batch` kennt weder
+  Semikolon-CSV noch Commitments.
 - Abgeschnittene Ketten oder gelöschte Alarme erkennt das Laden nicht.
 - Ausserhalb von Docker ist der Demo-Schlüssel zugelassen, bis `DEMO_ISSUER=off`
   gesetzt ist.

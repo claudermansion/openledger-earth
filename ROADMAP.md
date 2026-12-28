@@ -20,6 +20,6 @@
 ## Phase 4 – Digitaler Produkt-Pass & Release v1.0
 
 - [x] [#9](https://github.com/claudermansion/openledger-earth/issues/9) QR-Code-Generator und Produkt-Pass-Ansicht
-- [ ] [#10](https://github.com/claudermansion/openledger-earth/issues/10) CSV/JSON-Batch-Import im api-gateway
+- [x] [#10](https://github.com/claudermansion/openledger-earth/issues/10) CSV/JSON-Batch-Import im api-gateway
 - [ ] [#11](https://github.com/claudermansion/openledger-earth/issues/11) Sicherheits-Hardening
 - [ ] [#12](https://github.com/claudermansion/openledger-earth/issues/12) OpenAPI, Architektur-Doku und Release v1.0.0
