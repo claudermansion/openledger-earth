@@ -11,7 +11,8 @@ Erste Version. Gedacht für lokale Tests: keine Anmeldung, kein TLS.
 - Gesalzene Commitments zur selektiven Offenlegung
 - Synchronisation über signierte Snapshots, Testnetz mit drei Nodes
 - Produktpass mit QR-Code und Prüfung im Browser
-- Eingabegrenzen, Rate-Limit, keine Schreibzugriffe aus Webseiten
+- Eingabegrenzen, Rate-Limit, Host-Prüfung, keine Schreibzugriffe aus Webseiten
+- `reset` und `simulate-anomaly` nur mit zugelassenem Demo-Schlüssel
 - OpenAPI-Spezifikation
 
 Bekannte Grenzen stehen in der [README](README.md#grenzen-des-aktuellen-stands).
