@@ -1,0 +1,846 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "OpenLedger Earth API",
+    "version": "1.0.0",
+    "license": {
+      "name": "MIT OR Apache-2.0",
+      "identifier": "MIT OR Apache-2.0"
+    },
+    "description": "REST-API eines Nodes. Sie hat keine Anmeldung und ist für localhost bzw. ein abgeschottetes Testnetz gedacht."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8080"
+    }
+  ],
+  "security": [],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Statuswerte (statisch, nicht aus dem Ledger abgeleitet)",
+        "responses": {
+          "200": {
+            "description": "Status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate-Limit erreicht.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/batches": {
+      "get": {
+        "summary": "Alle Chargen mit Events",
+        "responses": {
+          "200": {
+            "description": "Chargen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Batch"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate-Limit erreicht.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/batches/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Keine Steuerzeichen; Länge in Byte."
+          }
+        }
+      ],
+      "get": {
+        "summary": "Eine Charge",
+        "responses": {
+          "200": {
+            "description": "Charge.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Batch"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unbekannt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate-Limit erreicht.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/batches/{id}/simulate-anomaly": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Keine Steuerzeichen; Länge in Byte."
+          }
+        }
+      ],
+      "post": {
+        "summary": "Demo: fehlerhaften Schritt mit dem Demo-Schlüssel einreichen",
+        "responses": {
+          "200": {
+            "description": "Charge angehalten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnomalyReport"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`Origin`-Header gesetzt (Schreibzugriff aus einer Webseite)."
+          },
+          "404": {
+            "description": "Unbekannt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Bereits angehalten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate-Limit erreicht.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Speicherfehler.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events": {
+      "post": {
+        "summary": "Signiertes Event einreichen",
+        "responses": {
+          "201": {
+            "description": "Angenommen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Batch"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Feld ausserhalb der Grenzen (`Error`) oder kein lesbares JSON (Text)."
+          },
+          "403": {
+            "description": "Signatur ungültig oder Aussteller nicht zugelassen. Bei gesetztem `Origin` ohne Body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Charge unbekannt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Charge angehalten oder Event nicht am Kettenende.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body grösser als 2 MB."
+          },
+          "415": {
+            "description": "Content-Type ist nicht `application/json`."
+          },
+          "422": {
+            "description": "Regelverstoss: die Charge wird angehalten (`Error`). Auch bei JSON mit fehlenden Feldern (Text)."
+          },
+          "429": {
+            "description": "Rate-Limit erreicht.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Speicherfehler.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Event"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events/import": {
+      "post": {
+        "summary": "Bis zu 1000 signierte Events in Dateireihenfolge einreichen",
+        "responses": {
+          "201": {
+            "description": "Alle angenommen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Datei fehlerhaft, zu viele Events oder ungültige Felder.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Nicht autorisiert. Bei gesetztem `Origin` ohne Body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Charge unbekannt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Charge angehalten oder nicht am Kettenende.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body grösser als 2 MB."
+          },
+          "422": {
+            "description": "Regelverstoss, Charge angehalten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate-Limit erreicht.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Speicherfehler.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "text/csv": {
+              "schema": {
+                "type": "string",
+                "description": "Kopfzeile mit den Feldnamen von `Event`, ohne `commitments`."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/guardian/logs": {
+      "get": {
+        "summary": "Guardian-Log, neueste Einträge zuerst",
+        "responses": {
+          "200": {
+            "description": "Einträge.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LogEntry"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate-Limit erreicht.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/snapshot": {
+      "get": {
+        "summary": "Signierter Stand des Nodes (nur mit `NODE_KEY_FILE`)",
+        "responses": {
+          "200": {
+            "description": "Snapshot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node hat keinen Schlüssel."
+          },
+          "429": {
+            "description": "Rate-Limit erreicht.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Fehler beim Signieren.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reset": {
+      "post": {
+        "summary": "Neue Epoche mit dem signierten Ausgangszustand",
+        "responses": {
+          "204": {
+            "description": "Zurückgesetzt."
+          },
+          "403": {
+            "description": "`Origin`-Header gesetzt (Schreibzugriff aus einer Webseite)."
+          },
+          "429": {
+            "description": "Rate-Limit erreicht.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Speicherfehler.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "active_nodes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "region": {
+            "type": "string"
+          },
+          "verifiability_score": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "status",
+          "active_nodes",
+          "region",
+          "verifiability_score"
+        ]
+      },
+      "Event": {
+        "type": "object",
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Keine Steuerzeichen; Länge in Byte."
+          },
+          "step_index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "step_name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Keine Steuerzeichen; Länge in Byte."
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Keine Steuerzeichen; Länge in Byte."
+          },
+          "previous_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$"
+          },
+          "event_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$"
+          },
+          "timestamp_utc": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "co2_emissions_kg": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "true_cost_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "sensor_source": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Keine Steuerzeichen; Länge in Byte."
+          },
+          "mass_kg": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "distance_km": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "energy_kwh": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "commitments": {
+            "type": "object",
+            "maxProperties": 16,
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            }
+          },
+          "issuer_pubkey": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$"
+          },
+          "signature": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{128}$"
+          }
+        },
+        "required": [
+          "batch_id",
+          "step_index",
+          "step_name",
+          "location",
+          "previous_hash",
+          "event_hash",
+          "timestamp_utc",
+          "co2_emissions_kg",
+          "true_cost_cents",
+          "sensor_source",
+          "issuer_pubkey",
+          "signature"
+        ]
+      },
+      "BatchStatus": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "const": "Verified"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "const": "Halted"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "reason"
+            ]
+          }
+        ]
+      },
+      "Batch": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "industry": {
+            "type": "string"
+          },
+          "market_price_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/BatchStatus"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            }
+          },
+          "total_co2_kg": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_true_cost_cents": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "product_name",
+          "industry",
+          "market_price_cents",
+          "status",
+          "events",
+          "total_co2_kg",
+          "total_true_cost_cents"
+        ]
+      },
+      "AnomalyReport": {
+        "type": "object",
+        "properties": {
+          "rejected_event": {
+            "$ref": "#/components/schemas/Event"
+          },
+          "batch": {
+            "$ref": "#/components/schemas/Batch"
+          }
+        },
+        "required": [
+          "rejected_event",
+          "batch"
+        ]
+      },
+      "ImportReport": {
+        "type": "object",
+        "properties": {
+          "imported": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "imported"
+        ]
+      },
+      "LogEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "timestamp_utc": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "batch_id": {
+            "type": "string"
+          },
+          "check_type": {
+            "enum": [
+              "CO2_LIMIT",
+              "TIMESTAMP_MONOTONICITY",
+              "SENSOR_SOURCE",
+              "MASS_RATIO",
+              "TRANSPORT_DISTANCE",
+              "PROTECTED_AREA",
+              "GRID_MIX",
+              "PEER_REPORT",
+              "LEDGER_INTEGRITY",
+              "STEP_VERIFICATION"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "confidence_percent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "status": {
+            "enum": [
+              "VERIFIED",
+              "ALERT"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "timestamp_utc",
+          "batch_id",
+          "check_type",
+          "message",
+          "confidence_percent",
+          "status"
+        ]
+      },
+      "BatchSnapshot": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            }
+          },
+          "halted": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "events",
+          "halted"
+        ]
+      },
+      "Snapshot": {
+        "type": "object",
+        "properties": {
+          "node_pubkey": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$"
+          },
+          "batches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchSnapshot"
+            }
+          },
+          "signature": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{128}$"
+          }
+        },
+        "required": [
+          "node_pubkey",
+          "batches",
+          "signature"
+        ]
+      }
+    }
+  }
+}

@@ -3,35 +3,7 @@
 Verifizierbare Lieferketten- und Klimadaten mit True-Cost-Governance.
 Dieses Repository enthält das Rust-Backend in [`backend/`](backend/).
 
-## Architektur
-
-```text
-                 Frontend (lokale Entwicklung)
-                              |
-                              |  HTTP / JSON  (über den Vite-Proxy)
-                              v
-   +------------------------------------------------------+
-   | api-gateway          Axum, 127.0.0.1:8080            |
-   +--------------------------+---------------------------+
-                              |
-                              v
-   +------------------------------------------------------+
-   | node-p2p             Arc<RwLock<LedgerState>>        |
-   |                      SQLite, Demo-Daten, Log       |
-   +------------+----------------------------+------------+
-                |                            |
-                v                            |
-   +---------------------------+             |
-   | ai-guardian               |             |
-   | CO2-Limit, Zeit, Sensor   |             |
-   +------------+--------------+             |
-                |                            |
-                v                            v
-   +------------------------------------------------------+
-   | ledger-kernel        SHA-256, Ed25519, True Cost     |
-   |                      reine Domänenlogik, kein I/O    |
-   +------------------------------------------------------+
-```
+## Aufbau
 
 | Crate | Aufgabe |
 |---|---|
@@ -230,55 +202,15 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 Kani-Beweise für die Kernregeln: [FORMAL_VERIFICATION.md](backend/specs/FORMAL_VERIFICATION.md).
 
-## API-Referenz
+## API
 
-| Methode | Pfad | Antwort |
-|---|---|---|
-| GET | `/health` | Statuswerte (statisch) |
-| GET | `/api/v1/batches` | Liste aller Batches inkl. Events |
-| GET | `/api/v1/batches/{id}` | Ein Batch; `404` falls unbekannt |
-| GET | `/api/v1/guardian/logs` | Log-Einträge, neueste zuerst |
-| GET | `/api/v1/snapshot` | Signierter Stand des Nodes (nur mit `NODE_KEY_FILE`) |
-| POST | `/api/v1/batches/{id}/simulate-anomaly` | `{ rejected_event, batch }`; `404` unbekannt, `409` bereits angehalten |
-| POST | `/api/v1/events` | Signiertes Event einreichen: `201` Batch; `400` ungültige Felder, `403` nicht autorisiert, `404` Batch unbekannt, `409` angehalten oder nicht am Kettenende, `422` Regelverstoss (Batch wird angehalten) |
-| POST | `/api/v1/reset` | `204`, neue Epoche mit signiertem Ausgangszustand |
-
-Demo-Batches: `AT-TIMBER-2026-01`, `AT-STEEL-2026-02`.
-Fehler haben die Form `{ "error": "..." }`.
+Vollständig in [docs/openapi.json](docs/openapi.json) (OpenAPI 3.1), Aufbau und
+Entscheidungen in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Demo-Chargen:
+`AT-TIMBER-2026-01`, `AT-STEEL-2026-02`.
 
 ```bash
 curl -X POST http://127.0.0.1:8080/api/v1/batches/AT-STEEL-2026-02/simulate-anomaly
 ```
-
-### `GET /health`
-
-```json
-{ "status": "100% Verifiziert", "active_nodes": 142, "region": "AT / EU", "verifiability_score": 99.8 }
-```
-
-### Batch
-
-```json
-{
-  "id": "AT-TIMBER-2026-01",
-  "product_name": "Brettschichtholz-Träger",
-  "industry": "Holzbau",
-  "market_price_cents": 245000,
-  "status": { "state": "Verified" },
-  "events": [ "SupplyChainEvent, ..." ],
-  "total_co2_kg": 695,
-  "total_true_cost_cents": 34300
-}
-```
-
-Ein angehaltener Batch hat `"status": { "state": "Halted", "reason": "..." }`.
-
-### Guardian-Log-Eintrag
-
-`id`, `timestamp_utc`, `batch_id`, `check_type`, `message`, `confidence_percent`,
-`status` (`VERIFIED` | `ALERT`).
-`check_type`: `CO2_LIMIT`, `TIMESTAMP_MONOTONICITY`, `SENSOR_SOURCE`,
-`LEDGER_INTEGRITY`, `STEP_VERIFICATION`.
 
 ## Verifikationsregeln
 

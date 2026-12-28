@@ -23,11 +23,15 @@ Stand: 2026-12-28
 - **#10 CSV/JSON-Import:** 66 Tests, 5/5 Kani-Beweise, CI grün, Import eines
   CSV-Exports gegen den Server geprüft.
 - **#11 Härtung:** Grenzen für neue Events, Rate-Limit, CORS entfernt
-  (`tower-http` entfällt), `cargo audit` in der CI. 75 Tests.
+  (`tower-http` entfällt), `cargo audit` in der CI. 71 Tests.
+- **#12 OpenAPI (`docs/openapi.json`), `docs/ARCHITECTURE.md`, Version 1.0.0:** 72
+  Tests, 5/5 Kani-Beweise. Das Release `v1.0.0` ist ein Entwurf; #12 bleibt bis zur
+  Veröffentlichung nach dem Merge offen.
 - #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
-1. #12 OpenAPI, Doku, Release v1.0.0
+1. PR #27 mergen, Release `v1.0.0` veröffentlichen, #12 schliessen
+2. Phasen 5–9 (`ROADMAP.md`, #14–#26)
 
 ## Architektur-Entscheidungen
 - Persistenz nur in `node-p2p`; `ledger-kernel` bleibt ohne I/O.
