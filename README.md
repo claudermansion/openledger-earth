@@ -159,6 +159,25 @@ Nach Code-Änderungen neu bauen: `docker compose build wien`
 
 Neu beginnen (löscht Daten und Schlüssel): `docker compose down -v && rm .env`
 
+### ERP-Export importieren (CSV/JSON)
+
+```bash
+openledger sign-batch --key issuer.key --file export.csv | openledger submit --event -
+```
+
+Die Datei braucht die Spalten `batch_id`, `step_name`, `location`, `timestamp_utc`,
+`co2_emissions_kg`, `true_cost_cents`, `sensor_source` und optional `mass_kg`,
+`distance_km`, `energy_kwh` (Trennzeichen Komma; `.json`: Array mit denselben
+Feldern). `sensor_source` hat die Form `TYP:ID` mit `IOT`, `SCALE`, `GPS`,
+`TELEMATICS` oder `METER`. Schrittnummer und Vorgänger-Hash holt die CLI vom Node.
+Der Schlüssel bleibt beim Betrieb, der Server signiert nichts.
+
+`POST /api/v1/events/import` nimmt signierte Events als JSON-Array oder als CSV
+(`Content-Type: text/csv`, Spalten wie die Event-Felder, ohne `commitments`).
+Antwort: `{"imported": n, "error": "..."}`. Eine fehlerhafte Datei importiert
+nichts. Lehnt der Node ein Event ab, stoppt der Import dort; die vorherigen
+bleiben, weil die Kette append-only ist. Höchstgrösse 2 MB.
+
 ## Produktpass (Frontend)
 
 Bei laufendem Server, mit Node ab Version 24:

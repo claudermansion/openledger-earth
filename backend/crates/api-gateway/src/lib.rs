@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ai_guardian::GuardianLogEntry;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -89,6 +89,7 @@ pub fn router(ledger: SharedLedger, node_key: Option<SigningKey>) -> Router {
             post(simulate_anomaly),
         )
         .route("/api/v1/events", post(submit_event))
+        .route("/api/v1/events/import", post(import_events))
         .route("/api/v1/guardian/logs", get(guardian_logs))
         .route("/api/v1/reset", post(reset))
         .layer(CorsLayer::permissive())
@@ -169,6 +170,67 @@ async fn submit_event(
     Ok((StatusCode::CREATED, Json(batch)))
 }
 
+#[derive(Debug, Serialize)]
+struct ImportReport {
+    imported: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+/// Reads signed events from a JSON array or, with `Content-Type: text/csv`,
+/// from CSV with the field names as header.
+fn parse_events(headers: &HeaderMap, body: &str) -> Result<Vec<SupplyChainEvent>, String> {
+    let csv = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("text/csv"));
+    if csv {
+        csv::Reader::from_reader(body.as_bytes())
+            .deserialize()
+            .collect::<Result<_, _>>()
+            .map_err(|error| error.to_string())
+    } else {
+        serde_json::from_str(body).map_err(|error| error.to_string())
+    }
+}
+
+/// Submits events in file order and stops at the first one that is refused.
+/// The whole file is parsed first, so a malformed row imports nothing. Events
+/// accepted before a refusal stay, the chain is append-only.
+async fn import_events(
+    State(ledger): State<SharedLedger>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let events = match parse_events(&headers, &body) {
+        Ok(events) => events,
+        Err(error) => {
+            let report = ImportReport {
+                imported: 0,
+                error: Some(error),
+            };
+            return (StatusCode::BAD_REQUEST, Json(report)).into_response();
+        }
+    };
+    let mut ledger = ledger.write().await;
+    for (imported, event) in events.iter().enumerate() {
+        if let Err(error) = ledger.submit_event(event.clone()) {
+            tracing::warn!(%error, imported, "import stopped");
+            let (status, message) = ApiError(error).parts();
+            let report = ImportReport {
+                imported,
+                error: Some(format!("Event {}: {message}", imported + 1)),
+            };
+            return (status, Json(report)).into_response();
+        }
+    }
+    let report = ImportReport {
+        imported: events.len(),
+        error: None,
+    };
+    (StatusCode::CREATED, Json(report)).into_response()
+}
+
 async fn reset(State(ledger): State<SharedLedger>) -> Result<StatusCode, ApiError> {
     ledger.write().await.reset()?;
     tracing::info!("ledger reset to signed initial state");
@@ -184,8 +246,9 @@ impl From<StateError> for ApiError {
     }
 }
 
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
+impl ApiError {
+    /// Status code and the message that may be told to the caller.
+    fn parts(&self) -> (StatusCode, String) {
         let status = match self.0 {
             StateError::BatchNotFound(_) => StatusCode::NOT_FOUND,
             StateError::BatchAlreadyHalted(_) | StateError::Stale(_) => StatusCode::CONFLICT,
@@ -198,14 +261,19 @@ impl IntoResponse for ApiError {
             | StateError::InvalidSnapshot(_) => {
                 // Details stay in the server log, not in the response.
                 tracing::error!(error = %self.0, "ledger storage failed");
-                let body = serde_json::json!({ "error": "interner Speicherfehler" });
-                return (StatusCode::INTERNAL_SERVER_ERROR, Json(body)).into_response();
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "interner Speicherfehler".to_owned(),
+                );
             }
         };
-        (
-            status,
-            Json(serde_json::json!({ "error": self.0.to_string() })),
-        )
-            .into_response()
+        (status, self.0.to_string())
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, message) = self.parts();
+        (status, Json(serde_json::json!({ "error": message }))).into_response()
     }
 }

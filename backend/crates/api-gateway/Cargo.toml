@@ -11,6 +11,7 @@ ledger-kernel.workspace = true
 ai-guardian.workspace = true
 node-p2p.workspace = true
 axum.workspace = true
+csv.workspace = true
 ed25519-dalek.workspace = true
 hex.workspace = true
 ureq.workspace = true

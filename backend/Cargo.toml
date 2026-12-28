@@ -21,6 +21,7 @@ ai-guardian = { path = "crates/ai-guardian" }
 node-p2p = { path = "crates/node-p2p" }
 
 axum = "0.8"
+csv = "1"
 ed25519-dalek = { version = "3", features = ["rand_core"] }
 getrandom = "0.4"
 hex = "0.4"

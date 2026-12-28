@@ -1,11 +1,15 @@
 // Panicking is how a test fails; this also covers the helper functions.
 #![allow(clippy::unwrap_used)]
 
+use std::collections::BTreeMap;
+use std::fmt::Write;
+
 use api_gateway::Peer;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode, header};
 use ed25519_dalek::SigningKey;
+use ledger_kernel::{EventDraft, SupplyChainEvent};
 use node_p2p::LedgerState;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -157,4 +161,102 @@ async fn snapshot_needs_a_node_key() {
     let (status, _) = call(&app(), Method::GET, "/api/v1/snapshot").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(Peer::parse("node-b:8080"), None);
+}
+
+/// Two signed events that continue the timber batch, and the app trusting them.
+fn import_fixture() -> (Router, Vec<SupplyChainEvent>) {
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let mut ledger = LedgerState::in_memory().unwrap();
+    ledger
+        .admit_issuer(&hex::encode(key.verifying_key().to_bytes()))
+        .unwrap();
+    let mut previous = ledger
+        .batch("AT-TIMBER-2026-01")
+        .unwrap()
+        .head_hash()
+        .to_owned();
+    let events = (4..6)
+        .map(|step_index| {
+            let event = EventDraft {
+                batch_id: "AT-TIMBER-2026-01".to_owned(),
+                step_index,
+                step_name: "Montage, Teil".to_owned(),
+                location: "Graz".to_owned(),
+                previous_hash: previous.clone(),
+                timestamp_utc: 1_780_000_000,
+                co2_emissions_kg: 5,
+                true_cost_cents: 500,
+                sensor_source: "METER:ERP-1".to_owned(),
+                mass_kg: None,
+                distance_km: None,
+                energy_kwh: None,
+                commitments: BTreeMap::new(),
+            }
+            .sign(&key);
+            previous.clone_from(&event.event_hash);
+            event
+        })
+        .collect();
+    (api_gateway::router(ledger.into_shared(), None), events)
+}
+
+async fn import(app: &Router, content_type: &str, body: String) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/events/import")
+        .header(header::CONTENT_TYPE, content_type)
+        .body(Body::from(body))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+#[tokio::test]
+async fn import_takes_json_and_stops_at_the_first_refusal() {
+    let (app, mut events) = import_fixture();
+    events.push(events[0].clone());
+    let body = serde_json::to_string(&events).unwrap();
+    let (status, report) = import(&app, "application/json", body).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(report["imported"], 2);
+    assert!(report["error"].as_str().unwrap().starts_with("Event 3:"));
+}
+
+#[tokio::test]
+async fn import_takes_csv_and_a_broken_row_imports_nothing() {
+    let (app, events) = import_fixture();
+    let mut csv = "batch_id,step_index,step_name,location,previous_hash,event_hash,\
+        timestamp_utc,co2_emissions_kg,true_cost_cents,sensor_source,mass_kg,\
+        issuer_pubkey,signature\n"
+        .to_owned();
+    for e in &events {
+        writeln!(
+            csv,
+            "{},{},\"{}\",{},{},{},{},{},{},{},,{},{}",
+            e.batch_id,
+            e.step_index,
+            e.step_name,
+            e.location,
+            e.previous_hash,
+            e.event_hash,
+            e.timestamp_utc,
+            e.co2_emissions_kg,
+            e.true_cost_cents,
+            e.sensor_source,
+            e.issuer_pubkey,
+            e.signature
+        )
+        .unwrap();
+    }
+
+    let broken = format!("{csv}AT-TIMBER-2026-01,x\n");
+    let (status, report) = import(&app, "text/csv", broken).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(report["imported"], 0);
+
+    let (status, report) = import(&app, "text/csv; charset=utf-8", csv).await;
+    assert_eq!(status, StatusCode::CREATED, "{report}");
+    assert_eq!(report["imported"], 2);
 }

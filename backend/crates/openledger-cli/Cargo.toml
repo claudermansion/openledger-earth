@@ -11,10 +11,12 @@ name = "openledger"
 path = "src/main.rs"
 
 [dependencies]
+csv.workspace = true
 ed25519-dalek.workspace = true
 getrandom.workspace = true
 hex.workspace = true
 ledger-kernel.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
 

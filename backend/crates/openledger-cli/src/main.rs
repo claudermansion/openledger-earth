@@ -10,7 +10,8 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::SigningKey;
-use ledger_kernel::{Disclosure, EventDraft, SupplyChainEvent};
+use ledger_kernel::{Disclosure, EventDraft, SupplyChainBatch, SupplyChainEvent};
+use serde::Deserialize;
 
 const USAGE: &str = "\
 openledger keygen --out <key-file>
@@ -19,6 +20,7 @@ openledger sign-event --key <key-file> --batch <id> --step-index <n>
     --co2-kg <n> --true-cost-cents <n> --sensor <TYPE:ID> [--timestamp <unix>] [--mass-kg <n>] [--distance-km <n>] [--energy-kwh <n>]
     [--secrets <json-object-file> --disclosure-out <file>]
 openledger verify-disclosure --event <json-file> --disclosure <json-file>
+openledger sign-batch --key <key-file> --file <erp-export.csv|.json> [--url http://127.0.0.1:8080]
 openledger submit --event <json-file|-> [--url http://127.0.0.1:8080]";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -49,6 +51,17 @@ fn run(args: &[String]) -> Result<String> {
             keygen(Path::new(&out))?
         }
         "sign-event" => sign_event(options)?,
+        "sign-batch" => {
+            let key = options.take("key")?;
+            let file = options.take("file")?;
+            let url = options
+                .take("url")
+                .unwrap_or_else(|_| "http://127.0.0.1:8080".into());
+            options.finish()?;
+            let rows = read_rows(Path::new(&file))?;
+            let events = sign_rows(&read_key(Path::new(&key))?, rows, |batch| head(&url, batch))?;
+            serde_json::to_string_pretty(&events)?
+        }
         "verify-disclosure" => {
             let event = options.take("event")?;
             let disclosure = options.take("disclosure")?;
@@ -219,6 +232,101 @@ fn sign_event(mut options: Options) -> Result<String> {
     Ok(serde_json::to_string_pretty(&draft.sign(&key))?)
 }
 
+/// One line of an ERP export: an event before it has a place in a chain.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Row {
+    batch_id: String,
+    step_name: String,
+    location: String,
+    timestamp_utc: u64,
+    co2_emissions_kg: u64,
+    true_cost_cents: u64,
+    sensor_source: String,
+    mass_kg: Option<u64>,
+    distance_km: Option<u64>,
+    energy_kwh: Option<u64>,
+}
+
+/// A JSON array for `.json` files, otherwise CSV with a header line.
+fn read_rows(path: &Path) -> Result<Vec<Row>> {
+    let content = std::fs::read_to_string(path)?;
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+    {
+        Ok(serde_json::from_str(&content)?)
+    } else {
+        // Excel puts a byte order mark in front.
+        let content = content.trim_start_matches('\u{feff}');
+        Ok(csv::Reader::from_reader(content.as_bytes())
+            .deserialize()
+            .collect::<std::result::Result<_, _>>()?)
+    }
+}
+
+/// Next step index and previous hash of a batch.
+type Head = (u32, String);
+
+/// Signs the rows in order. `head` is asked once per batch.
+fn sign_rows(
+    key: &SigningKey,
+    rows: Vec<Row>,
+    head: impl Fn(&str) -> Result<Head>,
+) -> Result<Vec<SupplyChainEvent>> {
+    let mut heads = BTreeMap::<String, Head>::new();
+    let mut events = Vec::with_capacity(rows.len());
+    for row in rows {
+        let (step_index, previous_hash) = match heads.remove(&row.batch_id) {
+            Some(known) => known,
+            None => head(&row.batch_id)?,
+        };
+        let event = EventDraft {
+            batch_id: row.batch_id,
+            step_index,
+            step_name: row.step_name,
+            location: row.location,
+            previous_hash,
+            timestamp_utc: row.timestamp_utc,
+            co2_emissions_kg: row.co2_emissions_kg,
+            true_cost_cents: row.true_cost_cents,
+            sensor_source: row.sensor_source,
+            mass_kg: row.mass_kg,
+            distance_km: row.distance_km,
+            energy_kwh: row.energy_kwh,
+            commitments: BTreeMap::new(),
+        }
+        .sign(key);
+        let next = step_index.checked_add(1).ok_or("Kette ist voll")?;
+        heads.insert(event.batch_id.clone(), (next, event.event_hash.clone()));
+        events.push(event);
+    }
+    Ok(events)
+}
+
+/// Asks the node where a batch currently ends.
+fn head(url: &str, batch: &str) -> Result<Head> {
+    if !batch
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    {
+        return Err(format!("Ungültige Chargen-ID: {batch}").into());
+    }
+    let body = ureq::get(format!(
+        "{}/api/v1/batches/{batch}",
+        url.trim_end_matches('/')
+    ))
+    .call()
+    .map_err(|error| format!("Charge {batch}: {error}"))?
+    .body_mut()
+    .read_to_string()?;
+    let found: SupplyChainBatch = serde_json::from_str(&body)?;
+    Ok((
+        u32::try_from(found.events.len())?,
+        found.head_hash().to_owned(),
+    ))
+}
+
 fn submit(event: &str, url: &str) -> Result<String> {
     let body = if event == "-" {
         let mut body = String::new();
@@ -233,7 +341,16 @@ fn submit(event: &str, url: &str) -> Result<String> {
         .build()
         .into();
     let mut response = agent
-        .post(format!("{}/api/v1/events", url.trim_end_matches('/')))
+        .post(format!(
+            "{}/api/v1/events{}",
+            url.trim_end_matches('/'),
+            // A list, as written by `sign-batch`, goes to the import.
+            if body.trim_start().starts_with('[') {
+                "/import"
+            } else {
+                ""
+            }
+        ))
         .content_type("application/json")
         .send(body)?;
     let status = response.status();
@@ -336,5 +453,33 @@ mod tests {
         ] {
             assert!(run(&args(line)).is_err(), "{line:?}");
         }
+    }
+
+    #[test]
+    fn an_erp_export_is_signed_as_a_chain() {
+        let path = std::env::temp_dir().join(format!("openledger-{}.csv", std::process::id()));
+        std::fs::write(
+            &path,
+            "\u{feff}batch_id,step_name,location,timestamp_utc,co2_emissions_kg,\
+             true_cost_cents,sensor_source,mass_kg\n\
+             B-1,Ernte,Graz,1,5,100,ERP:1,9\n\
+             B-2,Ernte,Linz,1,5,100,ERP:1,\n\
+             B-1,\"Sägen, grob\",Graz,2,5,100,ERP:1,\n",
+        )
+        .unwrap();
+        let rows = read_rows(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let events = sign_rows(&key, rows, |batch| Ok((4, format!("head-{batch}")))).unwrap();
+
+        assert_eq!(events.len(), 3);
+        for event in &events {
+            event.verify_signature().unwrap();
+        }
+        assert_eq!((events[0].step_index, events[0].mass_kg), (4, Some(9)));
+        assert_eq!(events[1].previous_hash, "head-B-2");
+        assert_eq!(events[2].step_index, 5);
+        assert_eq!(events[2].previous_hash, events[0].event_hash);
     }
 }
