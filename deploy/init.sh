@@ -12,6 +12,10 @@ docker compose build wien
 env=""
 for node in wien linz graz; do
     pubkey=$(docker compose run --rm --no-deps -T "$node" openledger keygen --out /data/node.key)
+    if [[ ! $pubkey =~ ^[0-9a-f]{64}$ ]]; then
+        echo "Unerwartete Ausgabe von keygen für $node: $pubkey" >&2
+        exit 1
+    fi
     env+="$(printf '%s' "$node" | tr '[:lower:]' '[:upper:]')_PUBKEY=$pubkey"$'\n'
 done
 printf '%s' "$env" > .env

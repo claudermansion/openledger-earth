@@ -155,6 +155,8 @@ Im Image ist der öffentliche Demo-Schlüssel abgeschaltet (`DEMO_ISSUER=off`): 
 Demo-Chargen sind vorhanden, neue Events damit werden abgelehnt. Die API hat keine
 Anmeldung, auch `reset` nicht; die Ports deshalb nicht ins Netz freigeben.
 
+Nach Code-Änderungen neu bauen: `docker compose build wien`
+
 Neu beginnen (löscht Daten und Schlüssel): `docker compose down -v && rm .env`
 
 ## Tests und Lints

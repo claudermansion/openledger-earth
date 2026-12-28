@@ -7,6 +7,7 @@ batch=AT-TIMBER-2026-01
 
 ./deploy/init.sh
 issuer=$(docker compose run --rm --no-deps -T wien openledger keygen --out /data/issuer.key)
+[[ $issuer =~ ^[0-9a-f]{64}$ ]] || { echo "Unerwartete Ausgabe von keygen: $issuer" >&2; exit 1; }
 printf 'TRUSTED_ISSUERS=%s\nSYNC_INTERVAL_SECS=2\n' "$issuer" >> .env
 docker compose up -d --wait
 

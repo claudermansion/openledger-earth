@@ -17,7 +17,6 @@ services:
   wien:
     <<: *node
     build: ./backend
-    pull_policy: build
     environment:
       <<: *env
       PEERS: http://linz:8080=${LINZ_PUBKEY:-},http://graz:8080=${GRAZ_PUBKEY:-}
