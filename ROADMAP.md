@@ -23,3 +23,31 @@
 - [x] [#10](https://github.com/claudermansion/openledger-earth/issues/10) CSV/JSON-Batch-Import im api-gateway
 - [ ] [#11](https://github.com/claudermansion/openledger-earth/issues/11) Sicherheits-Hardening
 - [ ] [#12](https://github.com/claudermansion/openledger-earth/issues/12) OpenAPI, Architektur-Doku und Release v1.0.0
+
+## Phase 5 – Betrieb & Zugriffsschutz
+
+- [ ] [#14](https://github.com/claudermansion/openledger-earth/issues/14) Anmeldung für schreibende und administrative Endpunkte
+- [ ] [#15](https://github.com/claudermansion/openledger-earth/issues/15) TLS und Auslieferung des Frontends im Testnetz
+- [ ] [#16](https://github.com/claudermansion/openledger-earth/issues/16) Sichere Voreinstellungen und echter Health-Status
+
+## Phase 6 – Datenintegrität & Stammdaten
+
+- [ ] [#17](https://github.com/claudermansion/openledger-earth/issues/17) Abgeschnittene Ketten und gelöschte Alarme erkennen
+- [ ] [#18](https://github.com/claudermansion/openledger-earth/issues/18) Chargen und Aussteller als signierte Stammdaten
+
+## Phase 7 – Robuste Föderation
+
+- [ ] [#19](https://github.com/claudermansion/openledger-earth/issues/19) Snapshots gegen Wiederholung schützen
+- [ ] [#20](https://github.com/claudermansion/openledger-earth/issues/20) Inkrementelle Synchronisation
+- [ ] [#21](https://github.com/claudermansion/openledger-earth/issues/21) Abweichende Ketten sichtbar machen und auflösen
+
+## Phase 8 – Echte Daten & Plausibilität
+
+- [ ] [#22](https://github.com/claudermansion/openledger-earth/issues/22) Erster echter Oracle-Adapter
+- [ ] [#23](https://github.com/claudermansion/openledger-earth/issues/23) Belegte Grenzwerte und Pflichtangaben je Branche
+
+## Phase 9 – Datenschutz, Nachweise & Import
+
+- [ ] [#24](https://github.com/claudermansion/openledger-earth/issues/24) Bereichsbeweise ohne Offenlegung des Werts evaluieren
+- [ ] [#25](https://github.com/claudermansion/openledger-earth/issues/25) Aussteller-Zulassung im Produktpass und in der CLI prüfen
+- [ ] [#26](https://github.com/claudermansion/openledger-earth/issues/26) Atomarer, fortsetzbarer Import
