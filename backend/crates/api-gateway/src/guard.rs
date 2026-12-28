@@ -1,5 +1,5 @@
 //! Protection in front of the routes: a request rate per client, known host
-//! names and no writes from web pages. None of this replaces authentication.
+//! names and the token of the administrative routes.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 
@@ -120,14 +120,39 @@ pub fn protected(router: Router, limit: u32, allowed_hosts: Vec<String>) -> Rout
     router.layer(middleware::from_fn_with_state(limiter, limit_rate))
 }
 
-/// Browsers send `Origin` with every `POST`, the CLI and peers never do. There
-/// is no web client that writes, so such a request is a foreign page at work.
-pub(crate) async fn refuse_browser_writes(request: Request, next: Next) -> Response {
-    let reads = matches!(*request.method(), Method::GET | Method::HEAD);
-    if !reads && request.headers().contains_key(header::ORIGIN) {
-        return StatusCode::FORBIDDEN.into_response();
+/// Shortest admin token the server accepts.
+pub const MIN_ADMIN_TOKEN_CHARS: usize = 16;
+
+/// Looks at every byte, so the response time does not tell how much matched.
+fn same_secret(given: &[u8], expected: &[u8]) -> bool {
+    given.len() == expected.len()
+        && given
+            .iter()
+            .zip(expected)
+            .fold(0_u8, |difference, (a, b)| difference | (a ^ b))
+            == 0
+}
+
+/// Lets a request pass only with `Authorization: Bearer <token>`.
+pub(crate) async fn require_token(
+    State(token): State<Arc<str>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let authorized = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.as_bytes().strip_prefix(b"Bearer "))
+        .is_some_and(|given| same_secret(given, token.as_bytes()));
+    if authorized {
+        next.run(request).await
+    } else {
+        (
+            StatusCode::UNAUTHORIZED,
+            [(header::WWW_AUTHENTICATE, "Bearer")],
+        )
+            .into_response()
     }
-    next.run(request).await
 }
 
 #[cfg(test)]

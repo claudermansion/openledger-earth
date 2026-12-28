@@ -7,7 +7,7 @@
       "name": "MIT OR Apache-2.0",
       "identifier": "MIT OR Apache-2.0"
     },
-    "description": "REST-API eines Nodes. Sie hat keine Anmeldung und ist für localhost bzw. ein abgeschottetes Testnetz gedacht."
+    "description": "REST-API eines Nodes ohne TLS, für localhost bzw. ein abgeschottetes Testnetz. Events weisen sich durch ihre Signatur aus, administrative Routen verlangen ein Token."
   },
   "servers": [
     {
@@ -157,18 +157,11 @@
               }
             }
           },
-          "403": {
-            "description": "Demo-Schlüssel abgeschaltet (`Error`), oder `Origin`-Header gesetzt (ohne Body)."
+          "401": {
+            "description": "Token fehlt oder ist falsch."
           },
           "404": {
-            "description": "Unbekannt.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "description": "Charge unbekannt (`Error`), oder kein `ADMIN_TOKEN` gesetzt (ohne Body)."
           },
           "409": {
             "description": "Bereits angehalten.",
@@ -203,7 +196,13 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "description": "Nur vorhanden, wenn `ADMIN_TOKEN` gesetzt ist, sonst `404`."
       }
     },
     "/api/v1/events": {
@@ -224,7 +223,7 @@
             "description": "Feld ausserhalb der Grenzen (`Error`) oder kein lesbares JSON (Text)."
           },
           "403": {
-            "description": "Signatur ungültig oder Aussteller nicht zugelassen. Bei gesetztem `Origin` ohne Body.",
+            "description": "Signatur ungültig oder Aussteller nicht zugelassen.",
             "content": {
               "application/json": {
                 "schema": {
@@ -323,7 +322,7 @@
             }
           },
           "403": {
-            "description": "Nicht autorisiert. Bei gesetztem `Origin` ohne Body.",
+            "description": "Nicht autorisiert.",
             "content": {
               "application/json": {
                 "schema": {
@@ -493,8 +492,11 @@
           "204": {
             "description": "Zurückgesetzt."
           },
-          "403": {
-            "description": "Demo-Schlüssel abgeschaltet (`Error`), oder `Origin`-Header gesetzt (ohne Body)."
+          "401": {
+            "description": "Token fehlt oder ist falsch."
+          },
+          "404": {
+            "description": "Kein `ADMIN_TOKEN` gesetzt."
           },
           "421": {
             "description": "`Host` ist ein unbekannter DNS-Name (`ALLOWED_HOSTS`)."
@@ -519,7 +521,13 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "description": "Nur vorhanden, wenn `ADMIN_TOKEN` gesetzt ist, sonst `404`."
       }
     }
   },
@@ -867,6 +875,13 @@
           "batches",
           "signature"
         ]
+      }
+    },
+    "securitySchemes": {
+      "adminToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "`ADMIN_TOKEN` des Nodes."
       }
     }
   }

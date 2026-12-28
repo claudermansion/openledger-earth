@@ -117,14 +117,6 @@ impl LedgerState {
         self.issuers.revoke(&self.key.verifying_key());
     }
 
-    /// Whether the public demo key is still admitted, which the demo functions
-    /// (anomaly, reset) require.
-    #[must_use]
-    pub fn demo_enabled(&self) -> bool {
-        self.issuers
-            .is_trusted(&hex::encode(self.key.verifying_key().to_bytes()))
-    }
-
     /// Replaces the built-in plausibility rules for all further events.
     pub fn set_guardian_rules(&mut self, toml: &str) -> Result<(), StateError> {
         self.guardian = parse_guardian(toml)?;

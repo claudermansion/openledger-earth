@@ -26,7 +26,7 @@
 
 ## Phase 5 – Betrieb & Zugriffsschutz
 
-- [ ] [#14](https://github.com/claudermansion/openledger-earth/issues/14) Anmeldung für schreibende und administrative Endpunkte
+- [x] [#14](https://github.com/claudermansion/openledger-earth/issues/14) Anmeldung für schreibende und administrative Endpunkte
 - [ ] [#15](https://github.com/claudermansion/openledger-earth/issues/15) TLS und Auslieferung des Frontends im Testnetz
 - [ ] [#16](https://github.com/claudermansion/openledger-earth/issues/16) Sichere Voreinstellungen und echter Health-Status
 

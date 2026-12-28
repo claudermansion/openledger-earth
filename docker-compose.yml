@@ -1,7 +1,7 @@
 # Test network of three nodes. Create the node keys first: ./deploy/init.sh
 #
-# The API has no authentication (anyone can read and submit signed events), so the
-# ports are only published on localhost.
+# Anyone can read and submit signed events, and there is no TLS, so the ports are
+# only published on localhost.
 
 x-node: &node
   image: openledger-earth:local
@@ -14,6 +14,7 @@ x-env: &env
   SYNC_INTERVAL_SECS: ${SYNC_INTERVAL_SECS:-10}
   RATE_LIMIT: ${RATE_LIMIT:-200}
   ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+  ADMIN_TOKEN: ${ADMIN_TOKEN:-}
 
 services:
   wien:

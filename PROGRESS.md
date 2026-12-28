@@ -27,11 +27,13 @@ Stand: 2026-12-28
 - **#12 OpenAPI (`docs/openapi.json`), `docs/ARCHITECTURE.md`, Version 1.0.0:** 72
   Tests, 5/5 Kani-Beweise. Das Release `v1.0.0` fehlt noch (Claude darf keine
   Releases anlegen); #12 bleibt bis dahin offen.
+- **#14 Admin-Token:** `reset` und `simulate-anomaly` nur mit `ADMIN_TOKEN`. Regel 1:
+  Demo-Schlüssel-Sperre (`demo_enabled`) und `Origin`-Filter entfallen.
 - #13 CI (`.github/workflows/ci.yml`: fmt, Clippy, Tests, Kani), erster Lauf grün
 
 ## Nächste Schritte
-1. PR #27 mergen, Release `v1.0.0` auf `main` anlegen, #12 schliessen
-2. Phasen 5–9 (`ROADMAP.md`, #14–#26)
+1. Release `v1.0.0` auf Commit `7a36f7c` anlegen, #12 schliessen
+2. #15 TLS, #16 sichere Voreinstellungen, dann Phasen 6–9 (`ROADMAP.md`)
 
 ## Architektur-Entscheidungen
 - Persistenz nur in `node-p2p`; `ledger-kernel` bleibt ohne I/O.
@@ -72,13 +74,14 @@ Stand: 2026-12-28
   `POST /api/v1/events/import` nimmt nur signierte Events.
 
 - Grenzen (`ledger-kernel/src/limits.rs`): beim Einreichen `check_limits`, beim Sync
-  nur `check_content` (Zeichen, Zahlen), beim Laden keine. Die API lehnt `POST` mit `Origin`-Header ab (kein schreibender Web-Client).
-- `reset` und `simulate-anomaly` sind ohne Demo-Schlüssel abgeschaltet (`403`).
+  nur `check_content` (Zeichen, Zahlen), beim Laden keine.
+- `reset` und `simulate-anomaly` verlangen `ADMIN_TOKEN`; Events weist ihre Signatur
+  aus. Kein Web-Client schreibt, CORS bleibt aus.
 - `api_gateway::protected` prüft `Host` (`ALLOWED_HOSTS`) und das Rate-Limit.
 
 ## Offen / bekannt
 - Review (3 Runden) offen gelassen: Mit über 10'000 Client-Netzen je 10 s lässt sich
-  die Rate-Tabelle füllen; neue Clients bekommen dann `429` (erst mit #14 lösbar).
+  die Rate-Tabelle füllen; neue Clients bekommen dann `429` (Schreiben von Events braucht kein Token).
   Import: über 2 MB antwortet `413` ohne `ImportReport` (dokumentiert).
 - Sync: keine Konfliktauflösung (nur Server-Log), voller Stand je Abruf (64 MiB),
   `reset` wirkt nur lokal. Snapshots haben keinen Zeitstempel; ein alter Halt lässt
@@ -101,7 +104,7 @@ Stand: 2026-12-28
 - Abgeschnittene Ketten oder gelöschte Alarme erkennt das Laden nicht.
 - Ausserhalb von Docker ist der Demo-Schlüssel zugelassen, bis `DEMO_ISSUER=off`
   gesetzt ist.
-- Kein TLS und keine Anmeldung: Das Compose-Netz ist ein lokales Testnetz.
+- Kein TLS, Lesen ohne Anmeldung: Das Compose-Netz ist ein lokales Testnetz.
 - `/health` meldet weiterhin feste Werte (`active_nodes: 142`); für #9 beachten.
 - Rate-Limit zählt je Verbindungsadresse; hinter einem Proxy teilen sich alle eine.
 - Regel 1 (Zero-Bloat): #2 hat keine Komplexität abgebaut.
